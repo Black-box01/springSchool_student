@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { StudentContext } from "../components/StudentShell.jsx";
 import { supabase } from "../supabaseClient.js";
 import { toast } from "react-toastify";
+import { isResultPublished } from "../utils/resultPublish";
 import {
   RiShieldKeyholeLine,
   RiBarChartBoxLine,
@@ -115,6 +116,16 @@ export default function StudentResultCheck() {
       // Guarantee the result card can key the decrement back to the student row.
       if (resultData && !resultData.studentId && studentData?.id) {
         resultData.studentId = studentData.id;
+      }
+
+      // Per-term publish gate: a result only opens after the admin publishes
+      // that exact term + type in "All Results Review". Rows with no explicit
+      // publish_state key fall back to the legacy uploadResult flag, so
+      // previously published results are unaffected.
+      if (!isResultPublished(resultData, selectedTerm, resultType)) {
+        toast.error("This result has not been published yet. Please check again later.");
+        setBusy(false);
+        return;
       }
 
       try {

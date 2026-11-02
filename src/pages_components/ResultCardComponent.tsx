@@ -10,6 +10,7 @@ import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import { useRouter } from 'next/router';
 import { normalizeSubjectName } from '../utils/subjectUtils';
+import { isResultPublished } from '../utils/resultPublish';
 
 interface Settings {
   id: number;
@@ -276,7 +277,12 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
   };
 
 
-  const uploadResult = studentData?.uploadResult;
+  // Per-term publish gate. When no term is in context (e.g. the admin card
+  // preview passes data directly), fall back to the legacy whole-row flag so
+  // those previews never regress; otherwise only the published term+type opens.
+  const uploadResult = selectedTerm
+    ? isResultPublished(studentData || {}, selectedTerm, resultType || "general")
+    : studentData?.uploadResult;
 
   // Function to fetch the settings table
   const fetchSettingsTable = async () => {
