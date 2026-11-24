@@ -10,7 +10,7 @@
 import { supabase } from "../supabaseClient.js";
 
 const STUDENT_COLS =
-  "id, name, class, sex, token, parentcontact, passport, email, address, user_id, auth_user_id, portal_status, first_login";
+  "id, name, class, sex, token, tokenCount, parentcontact, passport, email, address, user_id, auth_user_id, portal_status, first_login";
 
 const SESSION_KEY = "spring_student_session";
 const SESSION_EVENT = "jmis-student-session-changed";

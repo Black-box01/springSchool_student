@@ -6,6 +6,7 @@ import { StudentContext } from "../components/StudentShell.jsx";
 import { supabase } from "../supabaseClient.js";
 import { toast } from "react-toastify";
 import { isResultPublished } from "../utils/resultPublish";
+import { authenticateStudent } from "../utils/studentScope.js";
 import {
   RiShieldKeyholeLine,
   RiBarChartBoxLine,
@@ -19,7 +20,8 @@ import "../styles/AdminPages.css";
 // RESULT CHECK — revenue-critical, token-gated. Signing in to the portal does
 // NOT reveal results: the learner must still enter their name + access token and
 // pass the same two gates as the public site (resultLock + checkResult start
-// date). The lookup + history fallback mirrors NavbarWeb.jsx exactly, and the
+// date). Verify the student record first, then resolve results by its stable ID
+// so missing or stale denormalized result tokens cannot block access. The
 // payload is handed to the printable card through localStorage (avoids 431).
 export default function StudentResultCheck() {
   const scope = useContext(StudentContext);
@@ -61,60 +63,54 @@ export default function StudentResultCheck() {
     setBusy(true);
     toast.info("Verifying credentials...");
     const studentName = name.trim();
+    const cleanPin = pin.trim();
     try {
+      // spring_student owns the current name + token. Result rows are
+      // denormalized and may predate token assignment/rotation, so never use
+      // their copied token as a second credential check.
+      const studentData = await authenticateStudent(studentName, cleanPin);
+      if (!studentData) {
+        toast.error("Invalid Credentials: Student Result does not exist. Please ensure the student name and token are correct.");
+        return;
+      }
+
+      const studentId = String(studentData.id);
       let { data: resultData, error: resultError } = await supabase
         .from("spring_result")
         .select("*")
-        .eq("studentName", studentName)
-        .eq("token", pin)
-        .single();
+        .eq("studentId", studentId)
+        .order("id", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (resultError) throw resultError;
 
-      if (resultError) {
-        if (resultError.code === "PGRST116") {
-          const { data: archivedData, error: archivedError } = await supabase
-            .from("spring_result_history")
-            .select("*")
-            .eq("studentName", studentName)
-            .eq("token", pin)
-            .order("archived_at", { ascending: false })
-            .limit(1)
-            .maybeSingle();
-          if (archivedError && archivedError.code !== "PGRST116") throw archivedError;
-          if (archivedData) {
-            resultData = archivedData;
-            toast.info("Viewing an archived result from a previous session");
-          } else {
-            toast.error("Invalid Credentials: Student Result does not exist. Please ensure the student name and token are correct.");
-            setBusy(false);
-            return;
-          }
+      if (!resultData) {
+        const { data: archivedData, error: archivedError } = await supabase
+          .from("spring_result_history")
+          .select("*")
+          .eq("studentId", studentId)
+          .order("archived_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (archivedError) throw archivedError;
+        if (archivedData) {
+          resultData = archivedData;
+          toast.info("Viewing an archived result from a previous session");
         } else {
-          throw resultError;
+          toast.error("No result has been uploaded for this student yet. Please check again later.");
+          return;
         }
       }
-
-      // Passport lookup: exact, then case-insensitive, then token-only fallback.
-      let { data: studentData, error: studentError } = await supabase
-        .from("spring_student").select("*").eq("name", studentName).eq("token", pin).single();
-      if (studentError || !studentData) {
-        const r = await supabase.from("spring_student").select("*").ilike("name", studentName).eq("token", pin).single();
-        studentData = r.data; studentError = r.error;
-      }
-      if (studentError || !studentData) {
-        const r = await supabase.from("spring_student").select("*").eq("token", pin).single();
-        studentData = r.data; studentError = r.error;
-      }
-      if (studentError) toast.warn("Student passport image not available, but showing result.");
 
       // tokenCount now lives on spring_student (single source of truth). Carry the
       // student's remaining budget into the result payload so the result card's
       // exhausted-gate and per-view decrement act on the student's count instead
       // of the legacy per-result value (which is absent for students with no row).
-      if (resultData && studentData && typeof studentData.tokenCount === "number") {
+      if (typeof studentData.tokenCount === "number") {
         resultData.tokenCount = studentData.tokenCount;
       }
       // Guarantee the result card can key the decrement back to the student row.
-      if (resultData && !resultData.studentId && studentData?.id) {
+      if (!resultData.studentId) {
         resultData.studentId = studentData.id;
       }
 
