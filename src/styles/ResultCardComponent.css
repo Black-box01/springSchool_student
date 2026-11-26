@@ -321,6 +321,24 @@ body{
   }
 }
 
+/* Outstanding payment details */
+.result-debit-section {
+  margin-top: 1rem;
+  padding: 0.75rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #ffffff;
+}
+
+.result-debit-table th:not(:first-child),
+.result-debit-table td:not(:first-child) {
+  text-align: right;
+}
+
+.result-debit-table td {
+  max-width: none;
+}
+
 /* Print Styles */
 @media print {
   body * {

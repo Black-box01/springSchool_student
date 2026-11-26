@@ -28,12 +28,15 @@ interface classList {
   studentName: string;
   studentClass: string;
   studentId: number;
-  overall1st: overall;
-  overall2nd: overall[];
-  overall3rd: overall[];
-  term1Subjects: SubjectResult[];
-  term2Subjects: SubjectResult[];
-  term3Subjects: SubjectResult[];
+  overall1st: overall | overall[] | null;
+  overall2nd: overall | overall[] | null;
+  overall3rd: overall | overall[] | null;
+  term1Subjects: SubjectResult[] | null;
+  term2Subjects: SubjectResult[] | null;
+  term3Subjects: SubjectResult[] | null;
+  publish_state?: Record<string, boolean>;
+  archived_at?: string;
+  archived_session?: string;
   token: string;
   uploadResult: boolean;
 }
@@ -43,8 +46,10 @@ interface ExtendedStudentData extends classList {
   settings?: Settings[];
   classList?: classList[];
   payments?: any[];
-  classBal?: any[];
   classFees?: any[];
+  termlyFees?: any[];
+  classStudents?: any[];
+  attendance?: any[];
   preventTokenUpdate?: boolean;
 }
 
@@ -61,6 +66,8 @@ interface SubjectResult {
   total?: number;
   remark?: string;
   subjectName: string;
+  midtermScore?: string | number;
+  midtermGrade?: string;
 }
 
 interface overall {
@@ -157,8 +164,11 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
   const setting = settings[0];
   const [studentList, setStudentList] = useState<classList[]>(propStudentData?.classList || []);
   const [payments, setPayments] = useState<any[]>(propStudentData?.payments || []);
-  const [classBal, setClassBal] = useState<any[]>(propStudentData?.classBal || []);
-  const [classFees, setClassFees] = useState<any[]>([]);
+  const [classFees, setClassFees] = useState<any[]>(propStudentData?.classFees || []);
+  const [termlyFees, setTermlyFees] = useState<any[]>(propStudentData?.termlyFees || []);
+  const [classStudents, setClassStudents] = useState<any[]>(propStudentData?.classStudents || []);
+  const [attendance, setAttendance] = useState<any[]>(propStudentData?.attendance || []);
+  const [classDataLoading, setClassDataLoading] = useState(false);
   // Using router when available, fallback to window.location for Next.js compatibility
     const navigate = (path: string) => {
       if (isRouterAvailable && router) {
@@ -169,101 +179,123 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
     };
 
   const isMidterm = resultType === 'midterm' || selectedTerm?.toLowerCase().includes("midterm") || selectedTerm?.toLowerCase().includes("mid-term");
+  const isArchivedResult = !!studentData?.archived_at;
+  const studentId = studentData?.studentId != null ? String(studentData.studentId) : "";
 
-  const getOverallScore = () => {
-    const term = selectedTerm?.toLowerCase() || "";
-    const isFirstTerm = term.includes("1st term");
-    const isSecondTerm = term.includes("2nd term");
-    const isThirdTerm = term.includes("3rd term");
-
-    const fulltermOverall = isFirstTerm
-      ? studentData?.overall1st
-      : isSecondTerm
-        ? studentData?.overall2nd
-        : isThirdTerm
-          ? studentData?.overall3rd
-          : undefined;
-
-    const hasFullterm = !!fulltermOverall && typeof fulltermOverall.overallTotal !== "undefined";
-
-    if (isMidterm) {
-      if (hasFullterm) return fulltermOverall;
-      return null;
-    }
-
-    if (hasFullterm) return fulltermOverall;
-    return null;
+  const normalizeClass = (value?: string) => String(value || "").trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+  const normalizeTerm = (value?: string) => String(value || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const asOverall = (value: overall | overall[] | null | undefined): overall | null => {
+    if (Array.isArray(value)) return value[0] || null;
+    return value && typeof value === "object" ? value : null;
   };
+  const asSubjects = (value: SubjectResult[] | null | undefined): SubjectResult[] =>
+    Array.isArray(value) ? value : [];
+  const hasValue = (value: unknown) => value !== null && value !== undefined && String(value).trim() !== "";
+  const numberValue = (value: unknown) => {
+    if (!hasValue(value)) return 0;
+    const parsed = Number(String(value).replace(/,/g, "").trim());
+    return Number.isFinite(parsed) ? parsed : 0;
+  };
+  const paymentDescriptionKey = (value?: string) => String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const displayValue = (value: unknown, fallback = "-") => hasValue(value) ? String(value) : fallback;
+  const money = (value: number) => `₦${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const studentNameKey = (value?: string) => String(value || "").trim().toLowerCase().replace(/\s+/g, " ");
+
+  const termColumns = (term?: string) => {
+    const normalized = normalizeTerm(term);
+    if (normalized.includes("1st")) return { subjects: "term1Subjects" as const, overall: "overall1st" as const };
+    if (normalized.includes("2nd")) return { subjects: "term2Subjects" as const, overall: "overall2nd" as const };
+    if (normalized.includes("3rd")) return { subjects: "term3Subjects" as const, overall: "overall3rd" as const };
+    return { subjects: "term1Subjects" as const, overall: "overall1st" as const };
+  };
+  const currentTermColumns = termColumns(selectedTerm);
+
+  const getOverallScore = () => asOverall(studentData?.[currentTermColumns.overall]);
 
   const overallScore = getOverallScore(); // Get the relevant overall score
 
-  const resultScore = (): SubjectResult[] | null => {
-    const term = selectedTerm?.toLowerCase() || "";
-    const isFirstTerm = term.includes("1st term");
-    const isSecondTerm = term.includes("2nd term");
-    const isThirdTerm = term.includes("3rd term");
+  const resultScore = (): SubjectResult[] => asSubjects(studentData?.[currentTermColumns.subjects]);
 
-    const fulltermSubjects = isFirstTerm
-      ? studentData?.term1Subjects ?? null
-      : isSecondTerm
-        ? studentData?.term2Subjects ?? null
-        : isThirdTerm
-          ? studentData?.term3Subjects ?? null
-          : null;
+  const termResult = resultScore();
 
-    const hasFullterm = !!fulltermSubjects && fulltermSubjects.length > 0;
-
-    if (isMidterm) {
-      if (hasFullterm) return fulltermSubjects;
-      return null;
-    }
-
-    if (hasFullterm) return fulltermSubjects;
-    return null;
-  };
-
-  const termResult = resultScore()?.filter(
-    (result) => {
-      // Check if any of the score fields have values
-      const hasTestScore = 
-        (result.test !== null && result.test !== undefined && result.test !== "" && result.test !== "0") ||
-        (result.note !== null && result.note !== undefined && result.note !== "" && result.note !== "0") ||
-        (result.ca1 !== null && result.ca1 !== undefined && result.ca1 !== "" && result.ca1 !== "0");
-      
-      const hasProjectScore = 
-        (result.project !== null && result.project !== undefined && result.project !== "" && result.project !== "0") ||
-        (result.homework !== null && result.homework !== undefined && result.homework !== "" && result.homework !== "0");
-      
-      const hasExamScore = 
-        (result.examination !== null && result.examination !== undefined && result.examination !== "" && result.examination !== "0") ||
-        (result.exam !== null && result.exam !== undefined && result.exam !== "" && result.exam !== "0") ||
-        (result.cbt !== null && result.cbt !== undefined && result.cbt !== "" && result.cbt !== "0");
-      
-      // Only include subjects that have at least one score
-      // For midterm, we only care about test score, but keeping existing logic is fine as we filter columns later
-      return hasTestScore || hasProjectScore || hasExamScore;
-    }
-  );
-
-  const normalizedTermResult: SubjectResult[] = termResult
-    ? (() => {
-        const subjectMap = new Map<string, SubjectResult>();
-        termResult.forEach((result) => {
-          const canonicalName = normalizeSubjectName(result.subjectName) || result.subjectName;
-          if (!subjectMap.has(canonicalName)) {
-            subjectMap.set(canonicalName, { ...result, subjectName: canonicalName });
-          }
-        });
-        return Array.from(subjectMap.values());
-      })()
-    : [];
+  const normalizedTermResult: SubjectResult[] = (() => {
+    const subjectMap = new Map<string, SubjectResult>();
+    termResult.forEach((result) => {
+      const canonicalName = normalizeSubjectName(result.subjectName) || result.subjectName;
+      if (!subjectMap.has(canonicalName)) {
+        subjectMap.set(canonicalName, { ...result, subjectName: canonicalName });
+      }
+    });
+    return Array.from(subjectMap.values());
+  })();
 
   const midtermTotal = isMidterm
     && normalizedTermResult.length > 0
     ? normalizedTermResult.reduce((sum, result) => {
-        return sum + Number(result.test || 0);
+        return sum + numberValue(result.midtermScore ?? result.test);
       }, 0)
     : 0;
+
+  const determineGrade = (score: number) => {
+    if (score >= 96) return "A+";
+    if (score >= 86) return "A";
+    if (score >= 80) return "B+";
+    if (score >= 70) return "B";
+    if (score >= 66) return "C+";
+    if (score >= 56) return "C";
+    if (score >= 46) return "D";
+    return "E";
+  };
+  const getMidtermGrade = (score: number) => {
+    if (score >= 29) return "A+";
+    if (score >= 26) return "A";
+    if (score >= 24) return "B+";
+    if (score >= 21) return "B";
+    if (score >= 20) return "C+";
+    if (score >= 17) return "C";
+    if (score >= 14) return "D";
+    return "E";
+  };
+
+  const subjectTotal = (result: SubjectResult) => {
+    if (isMidterm) return numberValue(result.midtermScore ?? result.test);
+    const componentTotal = numberValue(result.test ?? result.note ?? result.ca1)
+      + numberValue(result.project ?? result.homework)
+      + numberValue(result.examination ?? result.exam ?? result.cbt);
+    if (!hasValue(result.total)) return componentTotal;
+    const storedTotal = numberValue(result.total);
+    return storedTotal > 0 || componentTotal === 0 ? storedTotal : componentTotal;
+  };
+  const subjectGrade = (result: SubjectResult) => {
+    const total = subjectTotal(result);
+    if (isMidterm) return result.midtermGrade || getMidtermGrade(total);
+    if (hasValue(result.total)) {
+      const storedTotal = numberValue(result.total);
+      if (storedTotal > 0 || total === 0) return result.grade || determineGrade(total);
+    }
+    return determineGrade(total);
+  };
+  const getScoreTotal = (student: classList) => asSubjects(student[currentTermColumns.subjects])
+    .reduce((sum, result) => sum + subjectTotal(result), 0);
+  const getStoredTotal = (student: classList) => {
+    const stored = asOverall(student[currentTermColumns.overall])?.overallTotal;
+    const calculatedTotal = getScoreTotal(student);
+    if (!hasValue(stored)) return calculatedTotal;
+    const storedTotal = numberValue(stored);
+    return storedTotal > 0 || calculatedTotal === 0 ? storedTotal : calculatedTotal;
+  };
+  const subjectCount = normalizedTermResult.length;
+  const resultTotal = isMidterm ? midtermTotal : getStoredTotal(studentData || ({} as classList));
+  const resultAverage = subjectCount > 0 ? resultTotal / subjectCount : 0;
+  const storedOverallTotal = asOverall(studentData?.[currentTermColumns.overall])?.overallTotal;
+  const calculatedOverallTotal = getScoreTotal(studentData || ({} as classList));
+  const useStoredOverallGrade = hasValue(storedOverallTotal)
+    && (numberValue(storedOverallTotal) > 0 || calculatedOverallTotal === 0);
+  const resultGrade = isMidterm
+    ? getMidtermGrade(resultAverage)
+    : (useStoredOverallGrade ? overallScore?.overallGrade || determineGrade(resultAverage) : determineGrade(resultAverage));
+  const formTeacherRemark = displayValue(overallScore?.overallRemark);
+  const principalRemark = displayValue(overallScore?.overallPrincipalRemark);
 
   const formatSubjectName = (name: string) => {
     const canonical = normalizeSubjectName(name) || name;
@@ -303,23 +335,71 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
     }
   };
 
-  // Fetch list of students in the same class
-  const classStudentsList = async () => {
-    // Skip if required data is not available
-    if (!studentData?.studentClass) {
-      return;
-    }
-    
+  // The roster supplies the real class size. Results supply ranking scores only.
+  const fetchClassData = async () => {
+    if (!studentData?.studentClass || !selectedTerm) return;
+    setClassDataLoading(true);
     try {
-      const { data, error } = await supabase
-        .from('spring_result')
-        .select('*')
-        .eq('studentClass', studentData.studentClass);
-      if (error) throw error;
-      setStudentList(data || []); // Update state with the fetched data
+      const { data: roster, error: rosterError } = await supabase
+        .from('spring_student')
+        .select('id, name, class');
+      if (rosterError) throw rosterError;
+      const classKey = normalizeClass(studentData.studentClass);
+      const classmates = (roster || []).filter((student) => normalizeClass(student.class) === classKey)
+        .sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
+      const classIds = classmates.map((student) => String(student.id)).filter(Boolean);
+      const names = classmates.map((student) => student.name).filter(Boolean);
+      const table = studentData.archived_at ? 'spring_result_history' : 'spring_result';
+
+      let resultQuery = supabase
+        .from(table)
+        .select('id, studentId, studentName, studentClass, term1Subjects, term2Subjects, term3Subjects, overall1st, overall2nd, overall3rd')
+        .order('id', { ascending: false });
+      if (studentData.archived_at) {
+        resultQuery = resultQuery.eq('archived_session', studentData.archived_session || '');
+      }
+      const [resultsResponse, attendanceResponse] = await Promise.all([
+        resultQuery,
+        classIds.length > 0
+          ? supabase.from('spring_attendance').select('student_id, student_name, class, date, session, term, status').in('student_id', classIds)
+          : Promise.resolve({ data: [], error: null }),
+      ]);
+      if (resultsResponse.error) throw resultsResponse.error;
+      if (attendanceResponse.error) {
+        console.warn('Attendance unavailable for result card:', attendanceResponse.error.message || attendanceResponse.error);
+      }
+
+      const classKeySet = new Set(classIds);
+      const classNameSet = new Set(names.map(studentNameKey));
+      const classResults = (resultsResponse.data || []).filter((result) =>
+        classKeySet.has(String(result.studentId)) || classNameSet.has(studentNameKey(result.studentName))
+      );
+      const currentResults = new Map<string, any>();
+      classResults.slice().reverse().forEach((result) => {
+        const key = String(result.studentId || studentNameKey(result.studentName));
+        currentResults.set(key, result);
+      });
+      const studentsWithResults = classmates.map((student) => ({
+        ...student,
+        studentId: student.id,
+        studentName: student.name,
+        studentClass: student.class,
+        ...(currentResults.get(String(student.id)) || currentResults.get(studentNameKey(student.name)) || {}),
+      }));
+      const studentAttendance = (attendanceResponse.error ? [] : attendanceResponse.data || []).filter((record) =>
+        classKeySet.has(String(record.student_id)) || classNameSet.has(studentNameKey(record.student_name))
+      );
+
+      setClassStudents(classmates);
+      setStudentList(studentsWithResults);
+      setAttendance(studentAttendance);
     } catch (err: any) {
-      console.error('Error fetching class student list:', err.message || err);
-      setStudentList([]); // Set empty array on error
+      console.error('Error fetching class result data:', err.message || err);
+      setClassStudents([]);
+      setStudentList([]);
+      setAttendance([]);
+    } finally {
+      setClassDataLoading(false);
     }
   };
 
@@ -336,16 +416,14 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
     }
   };
   
-  const classBalance = async () => {
+  const fetchTermlyFees = async () => {
     try {
-      const { data: classBalData, error: classBalError } = await supabase
-        .from('spring_paymentsinfo')
-        .select('*');
-      if (classBalError) throw classBalError;
-      setClassBal(classBalData || []); // Update state with the fetched data
+      const { data, error } = await supabase.from('spring_classfees').select('*');
+      if (error) throw error;
+      setTermlyFees(data || []);
     } catch (err: any) {
-      console.error('Error fetching class balance data:', err.message || err);
-      setClassBal([]); // Set empty array on error
+      console.error('Error fetching termly fees:', err.message || err);
+      setTermlyFees([]);
     }
   };
 
@@ -356,32 +434,29 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
         return;
       }
       
-      const set = selectedTerm;
       try {
+        // Older payments were entered with title case while result terms are lower
+        // case. Read the child's ledger, then compare term labels case-insensitively.
         const { data: paymentsData, error: paymentsError } = await supabase
           .from('spring_paymentsinfo')
           .select('*')
-          .eq('name', studentData.studentName)
-          .eq('currentterm', set);
+          .ilike('name', studentData.studentName.trim());
         if (paymentsError) throw paymentsError;
-        // Only update state if we don't already have payment data from props
-        if (!propStudentData?.payments || propStudentData.payments.length === 0) {
-          setPayments(paymentsData || []);
-        }
+        const childPayments = (paymentsData || []).filter((payment) => {
+          const paymentStudentId = payment.studentid == null ? "" : String(payment.studentid).trim();
+          if (studentId && paymentStudentId) return paymentStudentId === studentId;
+          if (studentNameKey(payment.name) !== studentNameKey(studentData.studentName)) return false;
+          return !payment.class || normalizeClass(payment.class) === normalizeClass(studentData.studentClass);
+        });
+        setPayments(childPayments);
       } catch (err: any) {
         console.error('Error fetching payment data:', err.message || err);
-        // Only update state if we don't already have payment data from props
-        if (!propStudentData?.payments || propStudentData.payments.length === 0) {
-          setPayments([]); // Set empty array on error
-        }
+        setPayments([]);
       }
     };
 
-    // Only fetch payment data if student data exists and we don't already have payment data from props
-    if (studentData && (!propStudentData?.payments || propStudentData.payments.length === 0)) {
-      fetchPaymentData();
-    }
-  }, [studentData, selectedTerm, propStudentData?.payments]);
+    fetchPaymentData();
+  }, [studentData?.studentId, studentData?.studentName, selectedTerm, propStudentData?.payments]);
 
   useEffect(() => {
     // Only fetch additional data if it's not already provided in props
@@ -390,26 +465,162 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
       fetchSettingsTable();
     }
     
-    if (studentData?.studentClass && (!propStudentData?.classList || propStudentData.classList.length === 0)) {
-      classStudentsList();
+    if (studentData?.studentClass && selectedTerm) {
+      fetchClassData();
     }
-    
-    if (!propStudentData?.classBal || propStudentData.classBal.length === 0) {
-      classFee();
-      classBalance();
-    }
-  }, [studentData?.studentClass]);
-  
-  // Effect to ensure class fees are loaded when student class changes
-  useEffect(() => {
-    if (!propStudentData?.classFees || propStudentData.classFees.length === 0) {
-      classFee();
-    }
-  }, []);
+    if (!propStudentData?.termlyFees) fetchTermlyFees();
+    if (!propStudentData?.classFees) classFee();
+  }, [studentData?.studentClass, studentData?.archived_session, selectedTerm, propStudentData?.termlyFees, propStudentData?.classFees]);
 
-  const ff = studentData?.studentClass.toLowerCase();
-  const db = classBal[0]?.[ff] - payments[0]?.amountpaid;
-  const debitAmount = studentData?.overall1st?.debitAmount || studentData?.overall2nd?.debitAmount || studentData?.overall3rd?.debitAmount || null;
+  const currentStudent = studentId
+    ? classStudents.find((student) => String(student.id) === studentId)
+    : classStudents.find((student) => studentNameKey(student.name) === studentNameKey(studentData?.studentName));
+  const classSize = classStudents.length || (propStudentData?.classList?.length || (classDataLoading ? "..." : "-"));
+  const currentAttendance = attendance.filter((record) => {
+    if (studentId && record.student_id != null) return String(record.student_id) === studentId;
+    return studentNameKey(record.student_name) === studentNameKey(studentData?.studentName);
+  });
+  const currentSession = String(setting?.session || "").trim().toLowerCase();
+  const termAttendance = currentAttendance.filter((record) => {
+    const sameSession = !currentSession || !record.session || String(record.session).trim().toLowerCase() === currentSession;
+    const sameTerm = normalizeTerm(record.term) === normalizeTerm(selectedTerm);
+    return sameSession && sameTerm;
+  });
+  const presentDates = new Set(
+    termAttendance
+      .filter((record) => String(record.status || "present").trim().toLowerCase() !== "absent")
+      .map((record) => record.date)
+      .filter(Boolean)
+  );
+  const absentDates = new Set(
+    termAttendance
+      .filter((record) => String(record.status || "").trim().toLowerCase() === "absent")
+      .map((record) => record.date)
+      .filter(Boolean)
+  );
+  const storedDaysPresent = numberValue(overallScore?.daysPresent);
+  const storedDaysAbsent = numberValue(overallScore?.daysAbsent);
+  const openedDays = numberValue(setting?.schoolOpened);
+  const daysPresent = storedDaysPresent > 0 || termAttendance.length === 0 || isArchivedResult
+    ? storedDaysPresent
+    : presentDates.size;
+  const canDeriveDaysAbsent = !isArchivedResult && (termAttendance.length > 0 || storedDaysPresent > 0);
+  const derivedDaysAbsent = canDeriveDaysAbsent
+    ? (openedDays > 0 ? Math.max(openedDays - daysPresent, 0) : absentDates.size)
+    : storedDaysAbsent;
+  const daysAbsent = storedDaysAbsent > 0 ? storedDaysAbsent : derivedDaysAbsent;
+
+  const currentTermPayments = payments.filter((payment) => normalizeTerm(payment.currentterm) === normalizeTerm(selectedTerm));
+  const paidByDescription = new Map<string, number>();
+  currentTermPayments.forEach((payment) => {
+    const key = paymentDescriptionKey(payment.description);
+    paidByDescription.set(key, (paidByDescription.get(key) || 0) + numberValue(payment.amountpaid));
+  });
+
+  const classFeeColumn = (className?: string) => {
+    const key = normalizeClass(className);
+    if (key.includes("creche")) return "creche";
+    if (key.includes("prenursery1")) return "prenursery1";
+    if (key.includes("prenursery2")) return "prenursery2";
+    if (key.includes("prenursery")) return "prenursery";
+    if (key.includes("nursery1")) return "nursery1";
+    if (key.includes("nursery2")) return "nursery2";
+    if (key.includes("nursery3")) return "nursery2";
+    if (key.includes("nursery")) return "nursery1";
+    const year = key.match(/year(\d+)/);
+    return year ? `year${year[1]}` : "";
+  };
+  const readFee = (fee: any, keys: string[]) => {
+    for (const key of keys) {
+      if (hasValue(fee?.[key])) return numberValue(fee[key]);
+    }
+    return 0;
+  };
+  const classKey = normalizeClass(currentStudent?.class || studentData?.studentClass);
+  const feeSheet = termlyFees.find((fee) => !fee.classname || normalizeClass(fee.classname) === classKey) || termlyFees[0] || {};
+  const feeColumn = classFeeColumn(currentStudent?.class || studentData?.studentClass);
+  const isSecondaryClass = /year[789]/.test(classKey);
+  const feeItems: Array<{ key: string; label: string; amount: number; paymentDescriptions: string[] }> = [
+    { key: "schoolfees", label: "School Fees", amount: numberValue(feeSheet[feeColumn]), paymentDescriptions: ["School Fees"] },
+    { key: "clubfee", label: "Club Fee", amount: readFee(feeSheet, ["clubFee", "clubfee"]), paymentDescriptions: ["Club Fee"] },
+    { key: "tuitionfee", label: "Tuition Fee", amount: readFee(feeSheet, ["tuitionFee", "tuitionfee"]), paymentDescriptions: ["Tuition Fee"] },
+    { key: "learningresources", label: "Learning Resources", amount: readFee(feeSheet, ["learningResources", "learningresources"]), paymentDescriptions: ["Learning Resources"] },
+    { key: "lessonfee", label: "Lesson Fee", amount: readFee(feeSheet, ["lessonFee", "lessonfee"]), paymentDescriptions: ["Lesson Fee"] },
+    { key: "afterschoolcare", label: "After School Care", amount: readFee(feeSheet, ["afterSchoolCare", "afterschoolcare"]), paymentDescriptions: ["After School Care"] },
+    { key: "busfee", label: "Bus Fee", amount: readFee(feeSheet, ["busFee", "busfee"]), paymentDescriptions: ["Bus Fee"] },
+    { key: "admissionform", label: "Admission Form", amount: readFee(feeSheet, ["admissionForm", "admissionform"]), paymentDescriptions: ["Admission Form"] },
+    { key: "excursionfee", label: "Excursion Fee", amount: readFee(feeSheet, ["excursionfees"]), paymentDescriptions: ["Excursion Fee", "Excursion Fees"] },
+    { key: "partyfee", label: "Party Fee", amount: readFee(feeSheet, ["partyfee"]), paymentDescriptions: ["Party Fee"] },
+  ];
+
+  if (classKey.includes("prenursery1") || classKey.includes("prenursery2")) {
+    const preNursery = classKey.includes("prenursery1") ? "1" : "2";
+    feeItems.push({
+      key: `prenursery${preNursery}uniform`,
+      label: `Pre-Nursery ${preNursery} Uniform`,
+      amount: readFee(feeSheet, [`prenursery${preNursery}uniform`]),
+      paymentDescriptions: ["Nursery Uniform", `PreNursery${preNursery} Uniform`, `Pre-Nursery ${preNursery} Uniform`],
+    });
+  } else if (classKey.includes("nursery")) {
+    feeItems.push({
+      key: "nurseryuniform",
+      label: "Nursery Uniform",
+      amount: readFee(feeSheet, ["nurseryuniform"]),
+      paymentDescriptions: ["Nursery Uniform"],
+    });
+  } else {
+    feeItems.push({
+      key: "yearuniform",
+      label: isSecondaryClass ? "Secondary Uniform" : "Primary Uniform",
+      amount: readFee(feeSheet, ["yearuniform"]),
+      paymentDescriptions: isSecondaryClass ? ["Js Uniform", "Ss Uniform"] : ["Primary Uniform"],
+    });
+  }
+
+  const textbookColumn = classKey.includes("prenursery1") ? "prenursery1textbook"
+    : classKey.includes("prenursery2") ? "prenursery2textbook"
+      : classKey.includes("nursery1") ? "nursery1textbook"
+        : classKey.includes("nursery2") || classKey.includes("nursery3") ? "nursery2textbook"
+          : classKey.includes("nursery") ? "nursery1textbook"
+            : feeColumn ? `${feeColumn}textbook` : "";
+  const textbookDescriptions = classKey.includes("prenursery1")
+    ? ["PreNursery1 Textbook", "Nursery Textbook"]
+    : classKey.includes("prenursery2")
+      ? ["PreNursery2 Textbook", "Nursery Textbook"]
+      : classKey.includes("nursery")
+        ? ["Nursery Textbook"]
+        : isSecondaryClass
+          ? ["Js Textbook", "Ss Textbook"]
+          : ["Primary Textbook"];
+  feeItems.push({
+    key: classKey.includes("prenursery") ? `${classKey}textbook` : classKey.includes("nursery") ? "nurserytextbook" : isSecondaryClass ? "sstextbook" : "primarytextbook",
+    label: classKey.includes("prenursery1") ? "Pre-Nursery 1 Textbook" : classKey.includes("prenursery2") ? "Pre-Nursery 2 Textbook" : classKey.includes("nursery") ? "Nursery Textbook" : isSecondaryClass ? "Secondary Textbook" : "Primary Textbook",
+    amount: readFee(feeSheet, [textbookColumn]),
+    paymentDescriptions: textbookDescriptions,
+  });
+
+  const exerciseColumn = classKey.includes("prenursery1") ? "prenursery1exercisebook"
+    : classKey.includes("prenursery2") ? "prenursery2exercisebook"
+      : classKey.includes("nursery") ? "nurseryexercisebook"
+        : feeColumn && /year[6789]/.test(classKey) ? `${feeColumn}exercisebook`
+          : "yearexercisebook";
+  feeItems.push({
+    key: classKey.includes("prenursery") ? `${classKey}exercisebook` : classKey.includes("nursery") ? "nurseryexercisebook" : isSecondaryClass ? "secondaryexercisebook" : "primaryexercisebook",
+    label: classKey.includes("prenursery1") ? "Pre-Nursery 1 Exercise Book" : classKey.includes("prenursery2") ? "Pre-Nursery 2 Exercise Book" : classKey.includes("nursery") ? "Nursery Exercise Book" : isSecondaryClass ? "Secondary Exercise Book" : "Primary Exercise Book",
+    amount: readFee(feeSheet, [exerciseColumn]),
+    paymentDescriptions: classKey.includes("prenursery") ? ["Nursery Exercise Book"] : classKey.includes("nursery") ? ["Nursery Exercise Book"] : isSecondaryClass ? ["Secondary Exercise Book"] : ["Primary Exercise Book"],
+  });
+
+  const debitItems = feeItems
+    .map((item) => {
+      const paymentKeys = new Set(item.paymentDescriptions.map(paymentDescriptionKey));
+      const paid = Array.from(paymentKeys).reduce((sum, key) => sum + (paidByDescription.get(key) || 0), 0);
+      return { ...item, paid, balance: Math.max(item.amount - paid, 0) };
+    })
+    .filter((item) => item.balance > 0);
+  const debitAmount = debitItems.reduce((sum, item) => sum + item.balance, 0);
+  const classSpecificFee = classFees.find((fee) => normalizeClass(fee.class_name) === normalizeClass(currentStudent?.class || studentData?.studentClass));
+  const nextTermSchoolFees = numberValue(classSpecificFee?.next_term_fees ?? setting?.nextTermFees);
 
   // Function to determine class level group - now using primary/secondary grading for all levels
   const getClassLevelGroup = (classKey: string) => {
@@ -426,18 +637,6 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
     if (grade === "C" || grade === "D" || grade === "E") return "low-grade";
     return ""; // default
   };
-
-  const getMidtermGrade = (score: number) => {
-    if (score >= 29) return "A+";
-    if (score >= 26) return "A";
-    if (score >= 24) return "B+";
-    if (score >= 21) return "B";
-    if (score >= 20) return "C+";
-    if (score >= 17) return "C";
-    if (score >= 14) return "D";
-    return "E";
-  };
-
 
   // Updated Score Range and Grade Meaning table to always use the primary/secondary grading system
   const renderGradingTable = () => {
@@ -551,85 +750,21 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
     );
   };
 
-  // Calculate the student's position in class
-  const calculatePosition = () => {
-    if (!studentList || !Array.isArray(studentList) || !studentData || !overallScore) return null;
-
-    // Extract overall totals and sort in descending order
-    const sortedStudents = studentList.slice().sort((a, b) => {
-      const term = selectedTerm?.toLowerCase() || "";
-      
-      const getScore = (student: classList) => {
-         if (term.includes("1st term")) return student.overall1st?.overallTotal || 0;
-         if (term.includes("2nd term")) {
-             const ov = student.overall2nd;
-             return (Array.isArray(ov) ? ov[0]?.overallTotal : (ov as any)?.overallTotal) || 0;
-         }
-         if (term.includes("3rd term")) {
-             const ov = student.overall3rd;
-             return (Array.isArray(ov) ? ov[0]?.overallTotal : (ov as any)?.overallTotal) || 0;
-         }
-         return 0;
-      };
-
-      return getScore(b) - getScore(a); // Sort descending
-    });
-
-    // Find the position of the current student
-    const studentPosition = sortedStudents.findIndex(
-      student => student.studentId === studentData.studentId
-    );
-
-    return studentPosition >= 0 ? `${studentPosition + 1}${getOrdinalSuffix(studentPosition + 1)}` : null;
-  };
-
+  // Rank against every enrolled classmate. Pupils without a published result
+  // still count in class size; a missing result contributes zero for ranking.
   const calculatePositionUsingSubjectScores = () => {
-    if (!studentList || !Array.isArray(studentList) || !studentData || !setting) return null;
-
-    // Determine which term's subjects to use based on the current term
-    const getSubjects = (student: classList): SubjectResult[] => {
-      const term = selectedTerm?.toLowerCase() || setting.term?.toLowerCase();
-      
-      if (term?.includes("1st term")) return student.term1Subjects || [];
-      if (term?.includes("2nd term")) return student.term2Subjects || [];
-      if (term?.includes("3rd term")) return student.term3Subjects || [];
-      return [];
-    };
-
-    // Calculate total scores for each student using the correct fields
-    const studentsWithTotals = studentList.map((student) => {
-      const subjects = getSubjects(student);
-      // Sum the 'total' field of each subject
-      const totalScore = subjects.reduce((sum, subject) => {
-        if (isMidterm) {
-          return sum + Number(subject.test || 0);
-        }
-        return sum + Number(subject.total || 0);
-      }, 0);
-      return { ...student, totalScore };
-    });
-
-    // Sort students by totalScore in descending order
-    const sortedStudents = studentsWithTotals.slice().sort((a, b) => b.totalScore - a.totalScore);
-
-    // Assign positions, accounting for ties
+    if (isArchivedResult || !studentId || studentList.length === 0 || classDataLoading) return null;
+    const sortedStudents = studentList.slice().sort((a, b) => getStoredTotal(b) - getStoredTotal(a));
     let currentPosition = 1;
     let previousScore: number | null = null;
-    const studentsWithPositions = sortedStudents.map((student, index) => {
-      if (student.totalScore !== previousScore) {
-        currentPosition = index + 1;
-      }
-      previousScore = student.totalScore;
+    const positioned = sortedStudents.map((student, index) => {
+      const score = getStoredTotal(student);
+      if (score !== previousScore) currentPosition = index + 1;
+      previousScore = score;
       return { ...student, position: currentPosition };
     });
-
-    // Find the position of the current student
-    const currentStudent = studentsWithPositions.find(
-      (student) => student.studentId === studentData.studentId
-    );
-
-    // Return the position (1-based index) with ordinal suffix
-    return currentStudent ? `${currentStudent.position}${getOrdinalSuffix(currentStudent.position)}` : null;
+    const position = positioned.find((student) => String(student.studentId) === studentId)?.position;
+    return position ? `${position}${getOrdinalSuffix(position)}` : null;
   };
 
   // Helper function to generate ordinal suffix (e.g., 1st, 2nd, 3rd)
@@ -774,10 +909,10 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
                   <strong>Class: </strong>{studentData?.studentClass}
                 </td>
                 <td>
-                  <strong>No. of Students in Class: </strong>{studentList?.length}
+                  <strong>No. of Students in Class: </strong>{classSize}
                 </td>
                 <td>
-                  <strong>Position in Entire Class: </strong>{calculatePositionUsingSubjectScores()} Position
+                  <strong>Position in Entire Class: </strong>{isArchivedResult ? "-" : `${calculatePositionUsingSubjectScores() || "-"} Position`}
                   {/* <strong style={{ color: 'green', fontWeight: 700 }}>Total Score:</strong> {isMidterm ? midtermTotal : overallScore?.overallTotal}, */}
                 </td>
               </tr>
@@ -786,15 +921,15 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
                   <strong>Days School Opened: </strong>{setting?.schoolOpened}
                 </td>
                 <td>
-                  <strong>Days Present: </strong>{overallScore?.daysPresent}
+                  <strong>Days Present: </strong>{daysPresent}
                 </td>
                 <td>
-                  <strong>Days Absent: </strong>{overallScore?.daysAbsent}
+                  <strong>Days Absent: </strong>{daysAbsent}
                 </td>
                 <td style={{ color: 'green', fontWeight: 700 }}>
-                  <strong style={{ paddingLeft: '5px', color: 'green', fontWeight: 700 }}>Total Score:</strong> {isMidterm ? midtermTotal : overallScore?.overallTotal},
-                  <strong style={{ paddingLeft: '5px', color: 'green', fontWeight: 700 }}>Average: </strong>{normalizedTermResult && normalizedTermResult.length > 0 ? ((isMidterm ? midtermTotal : overallScore?.overallTotal) / normalizedTermResult.length).toFixed(2) : '0.00'},
-                  <strong style={{ paddingLeft: '5px', color: 'green', fontWeight: 700 }}>Grade: </strong>{isMidterm ? getMidtermGrade(midtermTotal / (normalizedTermResult.length || 1)) : overallScore?.overallGrade}
+                  <strong style={{ paddingLeft: '5px', color: 'green', fontWeight: 700 }}>Total Score:</strong> {resultTotal},
+                  <strong style={{ paddingLeft: '5px', color: 'green', fontWeight: 700 }}>Average: </strong>{resultAverage.toFixed(2)},
+                  <strong style={{ paddingLeft: '5px', color: 'green', fontWeight: 700 }}>Grade: </strong>{resultGrade}
                 </td>
               </tr>
             </tbody>
@@ -855,39 +990,39 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
                     <td>{formatSubjectName(result.subjectName)}</td>
                     {isMidterm ? (
                       <>
-                        <td className={getColorForScore(Number(result.test || 0))}>
-                          {result.test || "-"}
+                        <td className={getColorForScore(numberValue(result.midtermScore ?? result.test))}>
+                          {displayValue(result.midtermScore ?? result.test)}
                         </td>
-                        <td className={getColorForGrade(getMidtermGrade(Number(result.test || 0)))}>
-                          {getMidtermGrade(Number(result.test || 0))}
+                        <td className={getColorForGrade(subjectGrade(result))}>
+                          {subjectGrade(result)}
                         </td>
-                        <td>{result.remark || "-"}</td>
+                        <td>{displayValue(result.remark)}</td>
                       </>
                     ) : (
                       <>
-                        <td className={getColorForScore(Number(result.test || result.note || result.ca1 || 0))}>
-                          {result.test || result.note || result.ca1 || "-"}
+                        <td className={getColorForScore(numberValue(result.test ?? result.note ?? result.ca1))}>
+                          {displayValue(result.test ?? result.note ?? result.ca1)}
                         </td>
-                        <td className={getColorForScore(Number(result.project || result.homework || 0))}>
-                          {result.project || result.homework || "-"}
+                        <td className={getColorForScore(numberValue(result.project ?? result.homework))}>
+                          {displayValue(result.project ?? result.homework)}
                         </td>
-                        <td className={getColorForScore(Number(result.examination || result.exam || 0))}>
-                          {result.examination || result.exam || "-"}
+                        <td className={getColorForScore(numberValue(result.examination ?? result.exam ?? result.cbt))}>
+                          {displayValue(result.examination ?? result.exam ?? result.cbt)}
                         </td>
-                        <td className={getColorForScore(result.total || 0)}>
-                          {result.total || "-"}
+                        <td className={getColorForScore(subjectTotal(result))}>
+                          {subjectTotal(result)}
                         </td>
-                        <td className={getColorForGrade(result.grade || "")}>
-                          {result.grade || "-"}
+                        <td className={getColorForGrade(subjectGrade(result))}>
+                          {subjectGrade(result)}
                         </td>
-                        <td>{result.remark || "-"}</td>
+                        <td>{displayValue(result.remark)}</td>
                       </>
                     )}
                   </tr>
                 ))
               ) : (
                 <tr>
-                  <td colSpan={7} className="text-center">
+                  <td colSpan={isMidterm ? 4 : 7} className="text-center">
                     No results found
                   </td>
                 </tr>
@@ -992,24 +1127,41 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
             </section>
             <section className='footer'>
               <div>
-                <p><strong>Form Teacher's comment: </strong>{overallScore?.overallRemark}</p>
-                <p><strong>Head of School comment: </strong>{overallScore?.overallPrincipalRemark}</p>
+                <p><strong>Overall Teacher&apos;s Remark: </strong>{formTeacherRemark}</p>
+                <p><strong>Principal&apos;s Remark: </strong>{principalRemark}</p>
               </div>
               {!isMidterm && (
                 <div>
-                  {/* <p><strong>Debit Amount: </strong>{debitAmount ? `₦ ${debitAmount}` : '-'}</p> */}
-                  <p><strong>Next Term School Fees: </strong>₦{(() => {
-                    if (studentData?.studentClass && classFees && classFees.length > 0) {
-                      const classFee = classFees.find(fee => 
-                        fee.class_name?.toLowerCase() === studentData.studentClass.toLowerCase()
-                      );
-                      return classFee?.next_term_fees || setting?.nextTermFees || 0;
-                    }
-                    return setting?.nextTermFees || 0;
-                  })()}</p>
+                  <p><strong>Next Term School Fees: </strong>{money(nextTermSchoolFees)}</p>
                 </div>
               )}
             </section>
+            {!isMidterm && !isArchivedResult && debitAmount > 0 && (
+              <section className="result-debit-section">
+                <h5 className="section-title">Outstanding School Payments</h5>
+                <p className="mb-2"><strong>Total Debit Amount: </strong>{money(debitAmount)}</p>
+                <table className="result-table result-debit-table">
+                  <thead>
+                    <tr>
+                      <th>Payment Item</th>
+                      <th>Fee</th>
+                      <th>Paid</th>
+                      <th>Balance Owed</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {debitItems.map((item) => (
+                      <tr key={item.key}>
+                        <td>{item.label}</td>
+                        <td>{money(item.amount)}</td>
+                        <td>{money(item.paid)}</td>
+                        <td>{money(item.balance)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </section>
+            )}
           </>
        {/* )} */}
         
