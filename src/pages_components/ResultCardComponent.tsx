@@ -9,7 +9,7 @@ import approved from '../assets/approved.png';
 import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import { useRouter } from 'next/router';
-import { normalizeSubjectName } from '../utils/subjectUtils';
+import { calculateMidtermGrade, determineGrade as determineGradeForClass, getClassLevelGroup, normalizeSubjectName } from '../utils/subjectUtils';
 import { isResultPublished } from '../utils/resultPublish';
 
 interface Settings {
@@ -221,7 +221,7 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
   const normalizedTermResult: SubjectResult[] = (() => {
     const subjectMap = new Map<string, SubjectResult>();
     termResult.forEach((result) => {
-      const canonicalName = normalizeSubjectName(result.subjectName) || result.subjectName;
+      const canonicalName = normalizeSubjectName(result.subjectName, studentData?.studentClass) || result.subjectName;
       if (!subjectMap.has(canonicalName)) {
         subjectMap.set(canonicalName, { ...result, subjectName: canonicalName });
       }
@@ -236,26 +236,10 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
     }, 0)
     : 0;
 
-  const determineGrade = (score: number) => {
-    if (score >= 96) return "A+";
-    if (score >= 86) return "A";
-    if (score >= 80) return "B+";
-    if (score >= 70) return "B";
-    if (score >= 66) return "C+";
-    if (score >= 56) return "C";
-    if (score >= 46) return "D";
-    return "E";
-  };
-  const getMidtermGrade = (score: number) => {
-    if (score >= 29) return "A+";
-    if (score >= 26) return "A";
-    if (score >= 24) return "B+";
-    if (score >= 21) return "B";
-    if (score >= 20) return "C+";
-    if (score >= 17) return "C";
-    if (score >= 14) return "D";
-    return "E";
-  };
+  const determineGrade = (score: number) =>
+    determineGradeForClass(score, studentData?.studentClass || "");
+  const getMidtermGrade = (score: number) =>
+    calculateMidtermGrade(score, studentData?.studentClass || "");
 
   const subjectTotal = (result: SubjectResult) => {
     if (isMidterm) return numberValue(result.midtermScore ?? result.test);
@@ -268,12 +252,7 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
   };
   const subjectGrade = (result: SubjectResult) => {
     const total = subjectTotal(result);
-    if (isMidterm) return result.midtermGrade || getMidtermGrade(total);
-    if (hasValue(result.total)) {
-      const storedTotal = numberValue(result.total);
-      if (storedTotal > 0 || total === 0) return result.grade || determineGrade(total);
-    }
-    return determineGrade(total);
+    return isMidterm ? getMidtermGrade(total) : determineGrade(total);
   };
   const getScoreTotal = (student: classList) => asSubjects(student[currentTermColumns.subjects])
     .reduce((sum, result) => sum + subjectTotal(result), 0);
@@ -287,18 +266,12 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
   const subjectCount = normalizedTermResult.length;
   const resultTotal = isMidterm ? midtermTotal : getStoredTotal(studentData || ({} as classList));
   const resultAverage = subjectCount > 0 ? resultTotal / subjectCount : 0;
-  const storedOverallTotal = asOverall(studentData?.[currentTermColumns.overall])?.overallTotal;
-  const calculatedOverallTotal = getScoreTotal(studentData || ({} as classList));
-  const useStoredOverallGrade = hasValue(storedOverallTotal)
-    && (numberValue(storedOverallTotal) > 0 || calculatedOverallTotal === 0);
-  const resultGrade = isMidterm
-    ? getMidtermGrade(resultAverage)
-    : (useStoredOverallGrade ? overallScore?.overallGrade || determineGrade(resultAverage) : determineGrade(resultAverage));
+  const resultGrade = isMidterm ? getMidtermGrade(resultAverage) : determineGrade(resultAverage);
   const formTeacherRemark = displayValue(overallScore?.overallRemark);
   const principalRemark = displayValue(overallScore?.overallPrincipalRemark);
 
   const formatSubjectName = (name: string) => {
-    const canonical = normalizeSubjectName(name) || name;
+    const canonical = normalizeSubjectName(name, studentData?.studentClass) || name;
     if (canonical === 'Information & Communication Technology') {
       return 'ICT';
     }
@@ -622,79 +595,38 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
   const classSpecificFee = classFees.find((fee) => normalizeClass(fee.class_name) === normalizeClass(currentStudent?.class || studentData?.studentClass));
   const nextTermSchoolFees = numberValue(classSpecificFee?.next_term_fees ?? setting?.nextTermFees);
 
-  // Function to determine class level group - now using primary/secondary grading for all levels
-  const getClassLevelGroup = (classKey: string) => {
-    return "primary"; // Always return "primary" to use the same grading system for all levels
-  };
-
   const classLevelGroup = getClassLevelGroup(studentData?.studentClass || "");
 
-  // Updated getColorForGrade function to use the primary/secondary grading system for all levels
+  // Colour a grade using the bands of the pupil's own level.
   const getColorForGrade = (grade: string) => {
-    // For primary and secondary: A+, A, B+, B, C+, C, D, E (used for all levels now)
+    if (classLevelGroup === "nursery") {
+      if (grade === "A" || grade === "B") return "good-grade";
+      if (grade === "C" || grade === "D") return "average-grade";
+      return "low-grade";
+    }
     if (grade === "A+" || grade === "A") return "good-grade";
     if (grade === "B+" || grade === "B" || grade === "C+") return "average-grade";
     if (grade === "C" || grade === "D" || grade === "E") return "low-grade";
     return ""; // default
   };
 
-  // Updated Score Range and Grade Meaning table to always use the primary/secondary grading system
+  // Score Range and Grade Meaning table, using the pupil's level.
   const renderGradingTable = () => {
-    if (isMidterm) {
-      return (
-        <table className="table table-bordered table-sm redesigned-table">
-          <thead className="table-light">
-            <tr>
-              <th>Score Range</th>
-              <th>Grade</th>
-              <th>Description</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td>29-30</td>
-              <td>A+</td>
-              <td>Excellent</td>
-            </tr>
-            <tr>
-              <td>26-28</td>
-              <td>A</td>
-              <td>Very Good</td>
-            </tr>
-            <tr>
-              <td>24-25</td>
-              <td>B+</td>
-              <td>Good</td>
-            </tr>
-            <tr>
-              <td>21-23</td>
-              <td>B</td>
-              <td>Satisfactory</td>
-            </tr>
-            <tr>
-              <td>20</td>
-              <td>C+</td>
-              <td>Fair</td>
-            </tr>
-            <tr>
-              <td>17-19</td>
-              <td>C</td>
-              <td>Average</td>
-            </tr>
-            <tr>
-              <td>14-16</td>
-              <td>D</td>
-              <td>Below Average</td>
-            </tr>
-            <tr>
-              <td>0-13</td>
-              <td>E</td>
-              <td>Poor</td>
-            </tr>
-          </tbody>
-        </table>
-      );
-    }
+    const nursery = classLevelGroup === "nursery";
+    const secondary = classLevelGroup === "secondary";
+
+    const bands: Array<[string, string, string]> = nursery
+      ? (isMidterm
+          ? [["27-30", "A", "Distinction"], ["24-26", "B", "Very Good"], ["18-23", "C", "Good"], ["15-17", "D", "Pass"], ["0-14", "E", "Fail"]]
+          : [["90-100", "A", "Distinction"], ["80-89", "B", "Very Good"], ["60-79", "C", "Good"], ["50-59", "D", "Pass"], ["0-49", "E", "Fail"]])
+      : secondary
+        ? (isMidterm
+            ? [["29-30", "A+", "Excellent"], ["26-28", "A", "Very Good"], ["24-25", "B+", "Good"], ["21-23", "B", "Satisfactory"], ["20", "C+", "Fair"], ["17-19", "C", "Average"], ["14-16", "D", "Below Average"], ["0-13", "E", "Poor"]]
+            : [["96-100", "A+", "Excellent"], ["86-95", "A", "Very Good"], ["80-85", "B+", "Good"], ["70-79", "B", "Satisfactory"], ["66-69", "C+", "Fair"], ["56-65", "C", "Average"], ["46-55", "D", "Below Average"], ["0-45", "E", "Poor"]])
+        : (isMidterm
+            ? [["24-30", "A", "Excellent"], ["21-23", "B+", "Very Good"], ["18-20", "B", "Good"], ["15-17", "C", "Fair"], ["12-14", "D", "Weak"], ["0-11", "E", "Failed"]]
+            : [["80-100", "A", "Excellent"], ["70-79", "B+", "Very Good"], ["60-69", "B", "Good"], ["50-59", "C", "Fair"], ["40-49", "D", "Weak"], ["0-39", "E", "Failed"]]);
+
     return (
       <table className="table table-bordered table-sm redesigned-table">
         <thead className="table-light">
@@ -705,46 +637,13 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
           </tr>
         </thead>
         <tbody>
-          <tr>
-            <td>96-100</td>
-            <td>A+</td>
-            <td>Excellent</td>
-          </tr>
-          <tr>
-            <td>86-95</td>
-            <td>A</td>
-            <td>Very Good</td>
-          </tr>
-          <tr>
-            <td>80-85</td>
-            <td>B+</td>
-            <td>Good</td>
-          </tr>
-          <tr>
-            <td>70-79</td>
-            <td>B</td>
-            <td>Satisfactory</td>
-          </tr>
-          <tr>
-            <td>66-69</td>
-            <td>C+</td>
-            <td>Fair</td>
-          </tr>
-          <tr>
-            <td>56-65</td>
-            <td>C</td>
-            <td>Average</td>
-          </tr>
-          <tr>
-            <td>46-55</td>
-            <td>D</td>
-            <td>Below Average</td>
-          </tr>
-          <tr>
-            <td>0-45</td>
-            <td>E</td>
-            <td>Poor</td>
-          </tr>
+          {bands.map(([range, grade, description]) => (
+            <tr key={grade}>
+              <td>{range}</td>
+              <td>{grade}</td>
+              <td>{description}</td>
+            </tr>
+          ))}
         </tbody>
       </table>
     );
