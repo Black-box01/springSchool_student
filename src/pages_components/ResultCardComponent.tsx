@@ -98,21 +98,21 @@ interface overall {
 
 const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passport?: any; selectedTerm?: string; resultType?: string; }> = ({ studentData: propStudentData, passport: propPassport, selectedTerm: propSelectedTerm, resultType: propResultType }) => {
   // Safely initialize router
-  
+
   let router: NextRouter | undefined;
   let isRouterAvailable = false;
-  
+
   try {
     router = useRouter();
     isRouterAvailable = !!(router && router.query);
   } catch (error) {
     console.warn('NextRouter not available in this context');
   }
-  
+
   // For backwards compatibility with React Router, fallback to location.state if props aren't provided
   // const location = useLocation();
   // const { studentData, passport, selectedTerm } = location.state || {};
-  
+
   // Use props if provided, otherwise try to get from router query
   // Added localStorage support to handle large data that causes HTTP 431 errors in URL
   const [localStudentData, setLocalStudentData] = useState<ExtendedStudentData | undefined>(undefined);
@@ -126,7 +126,7 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
         if (storedResultData) {
           setLocalStudentData(JSON.parse(storedResultData));
         }
-        
+
         const storedPassportData = localStorage.getItem('studentPassportData');
         if (storedPassportData) {
           setLocalPassport(JSON.parse(storedPassportData));
@@ -137,17 +137,17 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
     }
   }, []);
 
-  const studentData = propStudentData || 
-                      (isRouterAvailable && router?.query?.studentData ? JSON.parse(decodeURIComponent(router.query.studentData as string)) : undefined) ||
-                      localStudentData;
-                      
-  const passport = propPassport || 
-                   (isRouterAvailable && router?.query?.passport ? JSON.parse(decodeURIComponent(router.query.passport as string)) : undefined) ||
-                   localPassport;
-  
+  const studentData = propStudentData ||
+    (isRouterAvailable && router?.query?.studentData ? JSON.parse(decodeURIComponent(router.query.studentData as string)) : undefined) ||
+    localStudentData;
+
+  const passport = propPassport ||
+    (isRouterAvailable && router?.query?.passport ? JSON.parse(decodeURIComponent(router.query.passport as string)) : undefined) ||
+    localPassport;
+
   const selectedTerm = propSelectedTerm || (isRouterAvailable ? router?.query?.selectedTerm as string | undefined : undefined);
   const resultType = propResultType || (isRouterAvailable ? router?.query?.resultType as string | undefined : undefined);
-  
+
   // Log the received data for debugging
   console.log('Received data in ResultCardComponent:', {
     propStudentData,
@@ -170,13 +170,13 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
   const [attendance, setAttendance] = useState<any[]>(propStudentData?.attendance || []);
   const [classDataLoading, setClassDataLoading] = useState(false);
   // Using router when available, fallback to window.location for Next.js compatibility
-    const navigate = (path: string) => {
-      if (isRouterAvailable && router) {
-        router.push(path);
-      } else {
-        window.location.href = path;
-      }
-    };
+  const navigate = (path: string) => {
+    if (isRouterAvailable && router) {
+      router.push(path);
+    } else {
+      window.location.href = path;
+    }
+  };
 
   const isMidterm = resultType === 'midterm' || selectedTerm?.toLowerCase().includes("midterm") || selectedTerm?.toLowerCase().includes("mid-term");
   const isArchivedResult = !!studentData?.archived_at;
@@ -232,8 +232,8 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
   const midtermTotal = isMidterm
     && normalizedTermResult.length > 0
     ? normalizedTermResult.reduce((sum, result) => {
-        return sum + numberValue(result.midtermScore ?? result.test);
-      }, 0)
+      return sum + numberValue(result.midtermScore ?? result.test);
+    }, 0)
     : 0;
 
   const determineGrade = (score: number) => {
@@ -415,7 +415,7 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
       setClassFees([]); // Set empty array on error
     }
   };
-  
+
   const fetchTermlyFees = async () => {
     try {
       const { data, error } = await supabase.from('spring_classfees').select('*');
@@ -433,7 +433,7 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
       if (!studentData?.studentName || !selectedTerm) {
         return;
       }
-      
+
       try {
         // Older payments were entered with title case while result terms are lower
         // case. Read the child's ledger, then compare term labels case-insensitively.
@@ -464,7 +464,7 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
     if (!propStudentData?.settings || propStudentData.settings.length === 0) {
       fetchSettingsTable();
     }
-    
+
     if (studentData?.studentClass && selectedTerm) {
       fetchClassData();
     }
@@ -911,10 +911,9 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
                 <td>
                   <strong>No. of Students in Class: </strong>{classSize}
                 </td>
-                <td>
+                {/* <td>
                   <strong>Position in Entire Class: </strong>{isArchivedResult ? "-" : `${calculatePositionUsingSubjectScores() || "-"} Position`}
-                  {/* <strong style={{ color: 'green', fontWeight: 700 }}>Total Score:</strong> {isMidterm ? midtermTotal : overallScore?.overallTotal}, */}
-                </td>
+                </td> */}
               </tr>
               <tr>
                 <td>
@@ -944,7 +943,7 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
             </div>
             {/* Print Button */}
             <div className="print-button-container">
-              <button 
+              <button
                 onClick={handlePrint}
                 className="btn btn-primary"
                 style={{
@@ -1033,12 +1032,37 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
 
         {/* Affective Traits, Psychomotor Skills, and Key Information */}
         {/* {!isMidterm && ( */}
-          <>
-            <section className="traits-skills-section">
-              <div className="row">
-                {/* Affective Traits */}
-                <div className="col-sm-4 traits-card">
-                  <h5 className="text-center section-title">Affective Domain</h5>
+        <>
+          <section className="traits-skills-section">
+            <div className="row">
+              {/* Affective Traits */}
+              <div className="col-sm-4 traits-card">
+                <h5 className="text-center section-title">Affective Domain</h5>
+                <table className="table table-bordered table-sm redesigned-table">
+                  <thead className="table-light">
+                    <tr>
+                      <th>Trait</th>
+                      <th>Rating</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr><td>Punctuality</td><td>{overallScore?.punctuality || '-'}</td></tr>
+                    <tr><td>Neatness</td><td>{overallScore?.neatness || '-'}</td></tr>
+                    <tr><td>Honesty</td><td>{overallScore?.honesty || '-'}</td></tr>
+                    <tr><td>Co-operation</td><td>{overallScore?.coOperation || '-'}</td></tr>
+                    <tr><td>Leadership</td><td>{overallScore?.leadership || '-'}</td></tr>
+                    <tr><td>Helping Others</td><td>{overallScore?.helpingOthers || '-'}</td></tr>
+                    <tr><td>Emotional Stability</td><td>{overallScore?.emotionalStability || '-'}</td></tr>
+                    <tr><td>Health</td><td>{overallScore?.health || '-'}</td></tr>
+                    <tr><td>Attentiveness</td><td>{overallScore?.attentiveness || '-'}</td></tr>
+                    <tr><td>Attitude to School Work</td><td>{overallScore?.attitudeToSchoolWork || '-'}</td></tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="col traits-card">
+                <div className="col-sm-12 ">
+                  <h5 className="text-center section-title">Psychomotive Domain</h5>
                   <table className="table table-bordered table-sm redesigned-table">
                     <thead className="table-light">
                       <tr>
@@ -1047,124 +1071,99 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
                       </tr>
                     </thead>
                     <tbody>
-                      <tr><td>Punctuality</td><td>{overallScore?.punctuality || '-'}</td></tr>
-                      <tr><td>Neatness</td><td>{overallScore?.neatness || '-'}</td></tr>
-                      <tr><td>Honesty</td><td>{overallScore?.honesty || '-'}</td></tr>
-                      <tr><td>Co-operation</td><td>{overallScore?.coOperation || '-'}</td></tr>
-                      <tr><td>Leadership</td><td>{overallScore?.leadership || '-'}</td></tr>
-                      <tr><td>Helping Others</td><td>{overallScore?.helpingOthers || '-'}</td></tr>
-                      <tr><td>Emotional Stability</td><td>{overallScore?.emotionalStability || '-'}</td></tr>
-                      <tr><td>Health</td><td>{overallScore?.health || '-'}</td></tr>
-                      <tr><td>Attentiveness</td><td>{overallScore?.attentiveness || '-'}</td></tr>
-                      <tr><td>Attitude to School Work</td><td>{overallScore?.attitudeToSchoolWork || '-'}</td></tr>
+                      <tr><td>Hand Writing</td><td>{overallScore?.handWriting || '-'}</td></tr>
+                      <tr><td>Verbal Frequency</td><td>{overallScore?.verbalFrequency || '-'}</td></tr>
+                      <tr><td>Games</td><td>{overallScore?.games || '-'}</td></tr>
+                      <tr><td>Handling Tools</td><td>{overallScore?.handlingTools || '-'}</td></tr>
+                      <tr><td>Drawing/Painting</td><td>{overallScore?.drawingPainting || '-'}</td></tr>
+                      <tr><td>Musical Skills</td><td>{overallScore?.musicalSkills || '-'}</td></tr>
                     </tbody>
                   </table>
                 </div>
-                
-                <div className="col traits-card">
-                  <div className="col-sm-12 ">
-                    <h5 className="text-center section-title">Psychomotive Domain</h5>
-                    <table className="table table-bordered table-sm redesigned-table">
-                      <thead className="table-light">
-                        <tr>
-                          <th>Trait</th>
-                          <th>Rating</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        <tr><td>Hand Writing</td><td>{overallScore?.handWriting || '-'}</td></tr>
-                        <tr><td>Verbal Frequency</td><td>{overallScore?.verbalFrequency || '-'}</td></tr>
-                        <tr><td>Games</td><td>{overallScore?.games || '-'}</td></tr>
-                        <tr><td>Handling Tools</td><td>{overallScore?.handlingTools || '-'}</td></tr>
-                        <tr><td>Drawing/Painting</td><td>{overallScore?.drawingPainting || '-'}</td></tr>
-                        <tr><td>Musical Skills</td><td>{overallScore?.musicalSkills || '-'}</td></tr>
-                      </tbody>
-                    </table>
-                  </div>
-                  <div className="col-sm-12">
-                    {/* <h5 className="text-center section-title">Key and Meaning</h5> */}
-                    <table className="table table-bordered table-sm redesigned-table">
-                      <thead className="table-light">
-                        <tr>
-                          <th>KEY</th>
-                          <th>MEANING</th>
-                        </tr>
-                      </thead>
-                      <tbody className="key-meaning">
-                        <tr>
-                          <td>5</td>
-                          <td>Maintains an excellent degree of observation</td>
-                        </tr>
-                        <tr>
-                          <td>4</td>
-                          <td>Maintains high level of observation trait</td>
-                        </tr>
-                        <tr>
-                          <td>3</td>
-                          <td>Acceptable level of observation trait</td>
-                        </tr>
-                        <tr>
-                          <td>2</td>
-                          <td>Shows minimal level of observation trait</td>
-                        </tr>
-                        <tr>
-                          <td>1</td>
-                          <td>Has no regard for observation trait</td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-
-                {/* Score Range and Grade Meaning in Table Format */}
-                <div className="col-sm-4 traits-card align">
-                  <h5 className="text-center section-title">Score Range and Grade Meaning</h5>
-                  {renderGradingTable()}
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={typeof approved === 'string' ? approved : approved.src || '/approved.png'} alt="approved" className="img-fluid" style={{ height: '90px', width: '120px' }} />
-                </div>
-              </div>
-            </section>
-            <section className='footer'>
-              <div>
-                <p><strong>Overall Teacher&apos;s Remark: </strong>{formTeacherRemark}</p>
-                <p><strong>Principal&apos;s Remark: </strong>{principalRemark}</p>
-              </div>
-              {!isMidterm && (
-                <div>
-                  <p><strong>Next Term School Fees: </strong>{money(nextTermSchoolFees)}</p>
-                </div>
-              )}
-            </section>
-            {!isMidterm && !isArchivedResult && debitAmount > 0 && (
-              <section className="result-debit-section">
-                <h5 className="section-title">Outstanding School Payments</h5>
-                <p className="mb-2"><strong>Total Debit Amount: </strong>{money(debitAmount)}</p>
-                <table className="result-table result-debit-table">
-                  <thead>
-                    <tr>
-                      <th>Payment Item</th>
-                      <th>Fee</th>
-                      <th>Paid</th>
-                      <th>Balance Owed</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {debitItems.map((item) => (
-                      <tr key={item.key}>
-                        <td>{item.label}</td>
-                        <td>{money(item.amount)}</td>
-                        <td>{money(item.paid)}</td>
-                        <td>{money(item.balance)}</td>
+                <div className="col-sm-12">
+                  {/* <h5 className="text-center section-title">Key and Meaning</h5> */}
+                  <table className="table table-bordered table-sm redesigned-table">
+                    <thead className="table-light">
+                      <tr>
+                        <th>KEY</th>
+                        <th>MEANING</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </section>
+                    </thead>
+                    <tbody className="key-meaning">
+                      <tr>
+                        <td>5</td>
+                        <td>Maintains an excellent degree of observation</td>
+                      </tr>
+                      <tr>
+                        <td>4</td>
+                        <td>Maintains high level of observation trait</td>
+                      </tr>
+                      <tr>
+                        <td>3</td>
+                        <td>Acceptable level of observation trait</td>
+                      </tr>
+                      <tr>
+                        <td>2</td>
+                        <td>Shows minimal level of observation trait</td>
+                      </tr>
+                      <tr>
+                        <td>1</td>
+                        <td>Has no regard for observation trait</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Score Range and Grade Meaning in Table Format */}
+              <div className="col-sm-4 traits-card align">
+                <h5 className="text-center section-title">Score Range and Grade Meaning</h5>
+                {renderGradingTable()}
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={typeof approved === 'string' ? approved : approved.src || '/approved.png'} alt="approved" className="img-fluid" style={{ height: '90px', width: '120px' }} />
+              </div>
+            </div>
+          </section>
+          <section className='footer'>
+            <div>
+              <p><strong>Overall Teacher&apos;s Remark: </strong>{formTeacherRemark}</p>
+              <p><strong>Principal&apos;s Remark: </strong>{principalRemark}</p>
+            </div>
+            {!isMidterm && (
+              <div>
+                <p><strong>Next Term School Fees: </strong>{money(nextTermSchoolFees)}</p>
+              </div>
             )}
-          </>
-       {/* )} */}
-        
+          </section>
+          {!isMidterm && !isArchivedResult && debitAmount > 0 && (
+            <section className="result-debit-section">
+              <h5 className="section-title">Outstanding School Payments</h5>
+              <p className="mb-2"><strong>Total Debit Amount: </strong>{money(debitAmount)}</p>
+              <table className="result-table result-debit-table">
+                <thead>
+                  <tr>
+                    <th>Payment Item</th>
+                    <th>Fee</th>
+                    <th>Paid</th>
+                    <th>Balance Owed</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {debitItems.map((item) => (
+                    <tr key={item.key}>
+                      <td>{item.label}</td>
+                      <td>{money(item.amount)}</td>
+                      <td>{money(item.paid)}</td>
+                      <td>{money(item.balance)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          )}
+        </>
+        {/* )} */}
+
 
       </div>
     ) : (
