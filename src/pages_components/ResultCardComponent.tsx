@@ -243,12 +243,15 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
 
   const subjectTotal = (result: SubjectResult) => {
     if (isMidterm) return numberValue(result.midtermScore ?? result.test);
+    // The printed total must match the printed columns (CA + Midterm + Exam).
+    // Stored totals are only a fallback for legacy rows with no components left.
+    const hasComponent = [result.test, result.note, result.ca1, result.midtermScore,
+      result.examination, result.exam, result.cbt].some(hasValue);
     const componentTotal = numberValue(result.test ?? result.note ?? result.ca1)
-      + numberValue(result.project ?? result.homework)
+      + numberValue(result.midtermScore ?? 0)
       + numberValue(result.examination ?? result.exam ?? result.cbt);
-    if (!hasValue(result.total)) return componentTotal;
-    const storedTotal = numberValue(result.total);
-    return storedTotal > 0 || componentTotal === 0 ? storedTotal : componentTotal;
+    if (hasComponent) return componentTotal;
+    return hasValue(result.total) ? numberValue(result.total) : componentTotal;
   };
   const subjectGrade = (result: SubjectResult) => {
     const total = subjectTotal(result);
@@ -259,9 +262,10 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
   const getStoredTotal = (student: classList) => {
     const stored = asOverall(student[currentTermColumns.overall])?.overallTotal;
     const calculatedTotal = getScoreTotal(student);
-    if (!hasValue(stored)) return calculatedTotal;
-    const storedTotal = numberValue(stored);
-    return storedTotal > 0 || calculatedTotal === 0 ? storedTotal : calculatedTotal;
+    // Prefer the sum of the components shown on the card; fall back to the
+    // stored overall only when there is nothing to add up (legacy row).
+    if (calculatedTotal > 0) return calculatedTotal;
+    return hasValue(stored) ? numberValue(stored) : calculatedTotal;
   };
   const subjectCount = normalizedTermResult.length;
   const resultTotal = isMidterm ? midtermTotal : getStoredTotal(studentData || ({} as classList));
@@ -617,21 +621,21 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
 
     const bands: Array<[string, string, string]> = nursery
       ? (isMidterm
-          ? [["27-30", "A", "Distinction"], ["24-26", "B", "Very Good"], ["18-23", "C", "Good"], ["15-17", "D", "Pass"], ["0-14", "E", "Fail"]]
+          ? [["18-20", "A", "Distinction"], ["16-17", "B", "Very Good"], ["12-15", "C", "Good"], ["10-11", "D", "Pass"], ["0-9", "E", "Fail"]]
           : [["90-100", "A", "Distinction"], ["80-89", "B", "Very Good"], ["60-79", "C", "Good"], ["50-59", "D", "Pass"], ["0-49", "E", "Fail"]])
       : secondary
         ? (isMidterm
-            ? [["29-30", "A+", "Excellent"], ["26-28", "A", "Very Good"], ["24-25", "B+", "Good"], ["21-23", "B", "Satisfactory"], ["20", "C+", "Fair"], ["17-19", "C", "Average"], ["14-16", "D", "Below Average"], ["0-13", "E", "Poor"]]
+            ? [["96-100%", "A+", "Excellent"], ["86-95%", "A", "Very Good"], ["80-85%", "B+", "Good"], ["70-79%", "B", "Satisfactory"], ["66-69%", "C+", "Fair"], ["56-65%", "C", "Average"], ["46-55%", "D", "Below Average"], ["0-45%", "E", "Poor"]]
             : [["96-100", "A+", "Excellent"], ["86-95", "A", "Very Good"], ["80-85", "B+", "Good"], ["70-79", "B", "Satisfactory"], ["66-69", "C+", "Fair"], ["56-65", "C", "Average"], ["46-55", "D", "Below Average"], ["0-45", "E", "Poor"]])
         : (isMidterm
-            ? [["24-30", "A", "Excellent"], ["21-23", "B+", "Very Good"], ["18-20", "B", "Good"], ["15-17", "C", "Fair"], ["12-14", "D", "Weak"], ["0-11", "E", "Failed"]]
+            ? [["16-20", "A", "Excellent"], ["14-15", "B+", "Very Good"], ["12-13", "B", "Good"], ["10-11", "C", "Fair"], ["8-9", "D", "Weak"], ["0-7", "E", "Failed"]]
             : [["80-100", "A", "Excellent"], ["70-79", "B+", "Very Good"], ["60-69", "B", "Good"], ["50-59", "C", "Fair"], ["40-49", "D", "Weak"], ["0-39", "E", "Failed"]]);
 
     return (
       <table className="table table-bordered table-sm redesigned-table">
         <thead className="table-light">
           <tr>
-            <th>Score Range</th>
+            <th>{isMidterm && secondary ? "Score Range (%)" : "Score Range"}</th>
             <th>Grade</th>
             <th>Description</th>
           </tr>
@@ -865,14 +869,14 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
                 <th>Subject</th>
                 {isMidterm ? (
                   <>
-                    <th>Midterm Score (30)</th>
+                    <th>Midterm Test (20)</th>
                     <th>Grade</th>
                     <th>Remarks</th>
                   </>
                 ) : (
                   <>
-                    <th>Test (30)</th>
-                    <th>Project (10)</th>
+                    <th>CA (20)</th>
+                    <th>Midterm Test (20)</th>
                     <th>Examination (60)</th>
                     <th>Total (100)</th>
                     <th>Grade</th>
@@ -901,8 +905,8 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
                         <td className={getColorForScore(numberValue(result.test ?? result.note ?? result.ca1))}>
                           {displayValue(result.test ?? result.note ?? result.ca1)}
                         </td>
-                        <td className={getColorForScore(numberValue(result.project ?? result.homework))}>
-                          {displayValue(result.project ?? result.homework)}
+                        <td className={getColorForScore(numberValue(result.midtermScore ?? 0))}>
+                          {displayValue(result.midtermScore)}
                         </td>
                         <td className={getColorForScore(numberValue(result.examination ?? result.exam ?? result.cbt))}>
                           {displayValue(result.examination ?? result.exam ?? result.cbt)}
@@ -1026,7 +1030,7 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
           <section className='footer'>
             <div>
               <p><strong>Overall Teacher&apos;s Remark: </strong>{formTeacherRemark}</p>
-              <p><strong>Principal&apos;s Remark: </strong>{principalRemark}</p>
+              <p><strong>Head of School&apos;s Remark: </strong>{principalRemark}</p>
             </div>
             {!isMidterm && (
               <div>

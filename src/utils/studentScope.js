@@ -105,7 +105,7 @@ export async function fetchStudentScope() {
     term: settings.term || "",
     // result-check availability gate (shared with the public site)
     checkResultDate: settings.checkResult || "",
-    resultLock: !!settings.resultLock,
+    resultLock: !!(settings.resultLock || settings.lockResult),
   };
 }
 

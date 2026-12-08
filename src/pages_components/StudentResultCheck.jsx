@@ -48,7 +48,8 @@ export default function StudentResultCheck() {
     })();
   }, []);
 
-  const locked = !!settings.resultLock;
+  // Stored under resultLock; older settings rows only have lockResult.
+  const locked = !!(settings.resultLock || settings.lockResult);
   const startDate = settings.checkResult || "";
   const dateOpen = startDate ? new Date().toISOString().slice(0, 10) >= startDate : true;
 
