@@ -9,7 +9,7 @@ import approved from '../assets/approved.png';
 import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import { useRouter } from 'next/router';
-import { calculateMidtermGrade, determineGrade as determineGradeForClass, getClassLevelGroup, normalizeSubjectName } from '../utils/subjectUtils';
+import { calculateMidtermGrade, determineGrade as determineGradeForClass, getClassLevelGroup, getScoreScheme, normalizeSubjectName } from '../utils/subjectUtils';
 import { isResultPublished } from '../utils/resultPublish';
 
 interface Settings {
@@ -241,8 +241,15 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
   const getMidtermGrade = (score: number) =>
     calculateMidtermGrade(score, studentData?.studentClass || "");
 
+  const isNurseryClass = !getScoreScheme(studentData?.studentClass || "").hasCA;
   const subjectTotal = (result: SubjectResult) => {
     if (isMidterm) return numberValue(result.midtermScore ?? result.test);
+    // Nursery prints one 100-mark examination, so the total is that column.
+    if (isNurseryClass) {
+      const nurseryExam = result.examination ?? result.exam ?? result.cbt;
+      if (hasValue(nurseryExam)) return numberValue(nurseryExam);
+      return hasValue(result.total) ? numberValue(result.total) : 0;
+    }
     // The printed total must match the printed columns (CA + Midterm + Exam).
     // Stored totals are only a fallback for legacy rows with no components left.
     const hasComponent = [result.test, result.note, result.ca1, result.midtermScore,
@@ -875,9 +882,13 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
                   </>
                 ) : (
                   <>
-                    <th>CA (20)</th>
-                    <th>Midterm Test (20)</th>
-                    <th>Examination (60)</th>
+                    {!isNurseryClass && (
+                      <>
+                        <th>CA (20)</th>
+                        <th>Midterm Test (20)</th>
+                      </>
+                    )}
+                    <th>Examination ({isNurseryClass ? 100 : 60})</th>
                     <th>Total (100)</th>
                     <th>Grade</th>
                     <th>Remarks</th>
@@ -902,12 +913,16 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
                       </>
                     ) : (
                       <>
-                        <td className={getColorForScore(numberValue(result.test ?? result.note ?? result.ca1))}>
-                          {displayValue(result.test ?? result.note ?? result.ca1)}
-                        </td>
-                        <td className={getColorForScore(numberValue(result.midtermScore ?? 0))}>
-                          {displayValue(result.midtermScore)}
-                        </td>
+                        {!isNurseryClass && (
+                          <>
+                            <td className={getColorForScore(numberValue(result.test ?? result.note ?? result.ca1))}>
+                              {displayValue(result.test ?? result.note ?? result.ca1)}
+                            </td>
+                            <td className={getColorForScore(numberValue(result.midtermScore ?? 0))}>
+                              {displayValue(result.midtermScore)}
+                            </td>
+                          </>
+                        )}
                         <td className={getColorForScore(numberValue(result.examination ?? result.exam ?? result.cbt))}>
                           {displayValue(result.examination ?? result.exam ?? result.cbt)}
                         </td>
@@ -924,7 +939,7 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
                 ))
               ) : (
                 <tr>
-                  <td colSpan={isMidterm ? 4 : 7} className="text-center">
+                  <td colSpan={isMidterm ? 4 : (isNurseryClass ? 5 : 7)} className="text-center">
                     No results found
                   </td>
                 </tr>
