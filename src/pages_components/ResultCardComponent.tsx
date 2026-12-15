@@ -9,7 +9,7 @@ import approved from '../assets/approved.png';
 import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import { useRouter } from 'next/router';
-import { calculateMidtermGrade, determineGrade as determineGradeForClass, getClassLevelGroup, getScoreScheme, normalizeSubjectName } from '../utils/subjectUtils';
+import { calculateMidtermGrade, determineGrade as determineGradeForClass, getClassLevelGroup, getScoreScheme, normalizeSubjectName, PRE_NURSERY_CHECKLIST, PRE_NURSERY_RATINGS, isPreNurseryClass, normalizePreNurseryRating } from '../utils/subjectUtils';
 import { isResultPublished } from '../utils/resultPublish';
 
 interface Settings {
@@ -68,6 +68,11 @@ interface SubjectResult {
   subjectName: string;
   midtermScore?: string | number;
   midtermGrade?: string;
+  itemId?: string;
+  rating?: string;
+  ratingLabel?: string;
+  section?: string;
+  category?: string;
 }
 
 interface overall {
@@ -242,6 +247,20 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
     calculateMidtermGrade(score, studentData?.studentClass || "");
 
   const isNurseryClass = !getScoreScheme(studentData?.studentClass || "").hasCA;
+  const isPreNursery = isPreNurseryClass(studentData?.studentClass || "");
+  const preNurseryChecklist = PRE_NURSERY_CHECKLIST as Array<{
+    title: string;
+    sections: Array<{ title: string; items: Array<{ id: string; label: string; sub?: boolean }> }>;
+  }>;
+  const preNurseryRatings = PRE_NURSERY_RATINGS as Array<{ code: string; label: string }>;
+  const preNurseryRatingFor = (item: { id: string; label: string }) => {
+    const entries = termResult || [];
+    const match = entries.find((entry) =>
+      (entry.itemId && entry.itemId === item.id) ||
+      String(entry.subjectName || '').trim().toLowerCase() === item.label.toLowerCase()
+    );
+    return normalizePreNurseryRating(match?.rating ?? match?.grade ?? match?.remark ?? match?.ratingLabel);
+  };
   const subjectTotal = (result: SubjectResult) => {
     if (isMidterm) return numberValue(result.midtermScore ?? result.test);
     // Nursery prints one 100-mark examination, so the total is that column.
@@ -275,9 +294,9 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
     return hasValue(stored) ? numberValue(stored) : calculatedTotal;
   };
   const subjectCount = normalizedTermResult.length;
-  const resultTotal = isMidterm ? midtermTotal : getStoredTotal(studentData || ({} as classList));
+  const resultTotal = isPreNursery ? 0 : isMidterm ? midtermTotal : getStoredTotal(studentData || ({} as classList));
   const resultAverage = subjectCount > 0 ? resultTotal / subjectCount : 0;
-  const resultGrade = isMidterm ? getMidtermGrade(resultAverage) : determineGrade(resultAverage);
+  const resultGrade = isPreNursery ? "-" : isMidterm ? getMidtermGrade(resultAverage) : determineGrade(resultAverage);
   const formTeacherRemark = displayValue(overallScore?.overallRemark);
   const principalRemark = displayValue(overallScore?.overallPrincipalRemark);
 
@@ -610,11 +629,6 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
 
   // Colour a grade using the bands of the pupil's own level.
   const getColorForGrade = (grade: string) => {
-    if (classLevelGroup === "nursery") {
-      if (grade === "A" || grade === "B") return "good-grade";
-      if (grade === "C" || grade === "D") return "average-grade";
-      return "low-grade";
-    }
     if (grade === "A+" || grade === "A") return "good-grade";
     if (grade === "B+" || grade === "B" || grade === "C+") return "average-grade";
     if (grade === "C" || grade === "D" || grade === "E") return "low-grade";
@@ -628,8 +642,8 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
 
     const bands: Array<[string, string, string]> = nursery
       ? (isMidterm
-          ? [["18-20", "A", "Distinction"], ["16-17", "B", "Very Good"], ["12-15", "C", "Good"], ["10-11", "D", "Pass"], ["0-9", "E", "Fail"]]
-          : [["90-100", "A", "Distinction"], ["80-89", "B", "Very Good"], ["60-79", "C", "Good"], ["50-59", "D", "Pass"], ["0-49", "E", "Fail"]])
+          ? [["16-20", "A", "Excellent"], ["14-15", "B+", "Very Good"], ["12-13", "B", "Good"], ["10-11", "C", "Fair"], ["8-9", "D", "Weak"], ["0-7", "E", "Failed"]]
+          : [["80-100", "A", "Excellent"], ["70-79", "B+", "Very Good"], ["60-69", "B", "Good"], ["50-59", "C", "Fair"], ["40-49", "D", "Weak"], ["0-39", "E", "Failed"]])
       : secondary
         ? (isMidterm
             ? [["96-100%", "A+", "Excellent"], ["86-95%", "A", "Very Good"], ["80-85%", "B+", "Good"], ["70-79%", "B", "Satisfactory"], ["66-69%", "C+", "Fair"], ["56-65%", "C", "Average"], ["46-55%", "D", "Below Average"], ["0-45%", "E", "Poor"]]
@@ -836,9 +850,17 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
                   <strong>Days Absent: </strong>{daysAbsent}
                 </td>
                 <td style={{ color: 'green', fontWeight: 700 }}>
-                  <strong style={{ paddingLeft: '5px', color: 'green', fontWeight: 700 }}>Total Score:</strong> {resultTotal},
-                  <strong style={{ paddingLeft: '5px', color: 'green', fontWeight: 700 }}>Average: </strong>{resultAverage.toFixed(2)},
-                  <strong style={{ paddingLeft: '5px', color: 'green', fontWeight: 700 }}>Grade: </strong>{resultGrade}
+                  {isPreNursery ? (
+                    <>
+                      <strong style={{ paddingLeft: '5px', color: 'green', fontWeight: 700 }}>Assessment:</strong> Developmental Checklist
+                    </>
+                  ) : (
+                    <>
+                      <strong style={{ paddingLeft: '5px', color: 'green', fontWeight: 700 }}>Total Score:</strong> {resultTotal},
+                      <strong style={{ paddingLeft: '5px', color: 'green', fontWeight: 700 }}>Average: </strong>{resultAverage.toFixed(2)},
+                      <strong style={{ paddingLeft: '5px', color: 'green', fontWeight: 700 }}>Grade: </strong>{resultGrade}
+                    </>
+                  )}
                 </td>
               </tr>
             </tbody>
@@ -849,7 +871,7 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
         <section className="result-section">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div style={{ flex: 1, textAlign: 'center' }}>
-              <h3 className="title">Academic Results</h3>
+              <h3 className="title">{isPreNursery ? "Pre-Nursery Developmental Assessment" : "Academic Results"}</h3>
             </div>
             {/* Print Button */}
             <div className="print-button-container">
@@ -870,6 +892,44 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
               </button>
             </div>
           </div>
+          {isPreNursery ? (
+            <table className="result-table prenursery-result-table">
+              <thead>
+                <tr>
+                  <th>EXERCISES OF PRACTICAL LIFE</th>
+                  {preNurseryRatings.map((rating) => (
+                    <th key={rating.code} style={{ textAlign: 'center', whiteSpace: 'normal' }}>{rating.label}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {preNurseryChecklist.map((category) => (
+                  <React.Fragment key={category.title}>
+                    {category.sections.map((section) => (
+                      <React.Fragment key={section.title}>
+                        <tr>
+                          <td colSpan={1 + preNurseryRatings.length} style={{ background: '#f8fafc', fontWeight: 700, textTransform: 'uppercase' }}>{section.title}</td>
+                        </tr>
+                        {section.items.map((item) => {
+                          const rating = preNurseryRatingFor(item);
+                          return (
+                            <tr key={item.id}>
+                              <td style={item.sub ? { paddingLeft: 24 } : undefined}>{item.sub ? `* ${item.label}` : item.label}</td>
+                              {preNurseryRatings.map((option) => (
+                                <td key={option.code} style={{ textAlign: 'center', fontWeight: 700 }}>
+                                  {rating === option.code ? '✓' : ''}
+                                </td>
+                              ))}
+                            </tr>
+                          );
+                        })}
+                      </React.Fragment>
+                    ))}
+                  </React.Fragment>
+                ))}
+              </tbody>
+            </table>
+          ) : (
           <table className="result-table">
             <thead>
               <tr>
@@ -946,6 +1006,7 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
               )}
             </tbody>
           </table>
+          )}
         </section>
 
         {/* Affective Traits, Psychomotor Skills, and Key Information */}
@@ -1036,7 +1097,7 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
               {/* Score Range and Grade Meaning in Table Format */}
               <div className="col-sm-4 traits-card align">
                 <h5 className="text-center section-title">Score Range and Grade Meaning</h5>
-                {renderGradingTable()}
+                {!isPreNursery && renderGradingTable()}
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={typeof approved === 'string' ? approved : approved.src || '/approved.png'} alt="approved" className="img-fluid" style={{ height: '90px', width: '120px' }} />
               </div>
