@@ -221,7 +221,50 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
 
   const resultScore = (): SubjectResult[] => asSubjects(studentData?.[currentTermColumns.subjects]);
 
-  const termResult = resultScore();
+  const determineGrade = (score: number) =>
+    determineGradeForClass(score, studentData?.studentClass || "");
+  const getMidtermGrade = (score: number) =>
+    calculateMidtermGrade(score, studentData?.studentClass || "");
+
+  const isNurseryClass = !getScoreScheme(studentData?.studentClass || "").hasCA;
+  const isPreNursery = isPreNurseryClass(studentData?.studentClass || "");
+
+  // A stored subject entry counts only when it actually carries a score for
+  // the result being viewed. Result entry saves every subject on the class
+  // list, so subjects the pupil does not offer arrive with blank score fields
+  // (and sometimes a default "0" placeholder). Those entries must not appear
+  // on the card or be counted in the average/grade.
+  const hasScoreNumber = (value: unknown) =>
+    hasValue(value) && Number.isFinite(Number(String(value).replace(/,/g, "").trim()));
+  const midtermScoreValue = (result: SubjectResult) =>
+    hasValue(result.midtermScore) ? result.midtermScore : result.test;
+  const subjectHasScore = (result: SubjectResult): boolean => {
+    if (isPreNursery) {
+      // Pre-Nursery stores checklist ratings rather than numeric scores.
+      return true;
+    }
+    if (isMidterm) {
+      return hasScoreNumber(result.midtermScore) || hasScoreNumber(result.test);
+    }
+    if (isNurseryClass) {
+      // Nursery prints only the 100-mark examination; ignore the saved "0"
+      // placeholder in the unused CA/test column.
+      return hasScoreNumber(result.examination) || hasScoreNumber(result.exam) || hasScoreNumber(result.cbt)
+        || (hasScoreNumber(result.total) && numberValue(result.total) > 0);
+    }
+    const hasComponent = [result.test, result.note, result.ca1, result.midtermScore,
+      result.examination, result.exam, result.cbt].some(hasScoreNumber);
+    if (hasComponent) {
+      // A midterm-only record stores examination "0" on every untouched subject.
+      const onlyPlaceholderExamZero = numberValue(result.examination) === 0
+        && !hasScoreNumber(result.test) && !hasScoreNumber(result.note) && !hasScoreNumber(result.ca1)
+        && !hasScoreNumber(result.midtermScore) && !hasScoreNumber(result.exam) && !hasScoreNumber(result.cbt);
+      return !onlyPlaceholderExamZero;
+    }
+    return (hasScoreNumber(result.total) && numberValue(result.total) > 0) || hasValue(result.rating);
+  };
+
+  const termResult = resultScore().filter(subjectHasScore);
 
   const normalizedTermResult: SubjectResult[] = (() => {
     const subjectMap = new Map<string, SubjectResult>();
@@ -237,17 +280,9 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
   const midtermTotal = isMidterm
     && normalizedTermResult.length > 0
     ? normalizedTermResult.reduce((sum, result) => {
-      return sum + numberValue(result.midtermScore ?? result.test);
+      return sum + numberValue(midtermScoreValue(result));
     }, 0)
     : 0;
-
-  const determineGrade = (score: number) =>
-    determineGradeForClass(score, studentData?.studentClass || "");
-  const getMidtermGrade = (score: number) =>
-    calculateMidtermGrade(score, studentData?.studentClass || "");
-
-  const isNurseryClass = !getScoreScheme(studentData?.studentClass || "").hasCA;
-  const isPreNursery = isPreNurseryClass(studentData?.studentClass || "");
   const preNurseryChecklist = PRE_NURSERY_CHECKLIST as Array<{
     title: string;
     sections: Array<{ title: string; items: Array<{ id: string; label: string; sub?: boolean }> }>;
@@ -262,7 +297,7 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
     return normalizePreNurseryRating(match?.rating ?? match?.grade ?? match?.remark ?? match?.ratingLabel);
   };
   const subjectTotal = (result: SubjectResult) => {
-    if (isMidterm) return numberValue(result.midtermScore ?? result.test);
+    if (isMidterm) return numberValue(midtermScoreValue(result));
     // Nursery prints one 100-mark examination, so the total is that column.
     if (isNurseryClass) {
       const nurseryExam = result.examination ?? result.exam ?? result.cbt;
@@ -284,6 +319,7 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
     return isMidterm ? getMidtermGrade(total) : determineGrade(total);
   };
   const getScoreTotal = (student: classList) => asSubjects(student[currentTermColumns.subjects])
+    .filter(subjectHasScore)
     .reduce((sum, result) => sum + subjectTotal(result), 0);
   const getStoredTotal = (student: classList) => {
     const stored = asOverall(student[currentTermColumns.overall])?.overallTotal;
