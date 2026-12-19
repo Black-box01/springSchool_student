@@ -9,7 +9,7 @@ import approved from '../assets/approved.png';
 import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import { useRouter } from 'next/router';
-import { calculateMidtermGrade, determineGrade as determineGradeForClass, getClassLevelGroup, getScoreScheme, normalizeSubjectName, PRE_NURSERY_CHECKLIST, PRE_NURSERY_RATINGS, isPreNurseryClass, normalizePreNurseryRating } from '../utils/subjectUtils';
+import { calculateMidtermGrade, determineGrade as determineGradeForClass, getClassLevelGroup, getScoreScheme, normalizeSubjectName, PRE_NURSERY_CHECKLIST, PRE_NURSERY_RATINGS, PRE_NURSERY_SCORE_SUBJECTS, isPreNurseryClass, normalizePreNurseryRating } from '../utils/subjectUtils';
 import { isResultPublished } from '../utils/resultPublish';
 
 interface Settings {
@@ -314,6 +314,18 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
     if (hasComponent) return componentTotal;
     return hasValue(result.total) ? numberValue(result.total) : componentTotal;
   };
+  const preNurseryScoreResults: SubjectResult[] = isPreNursery
+    ? PRE_NURSERY_SCORE_SUBJECTS
+        .map((subjectName) => normalizedTermResult.find((result) => result.subjectName === subjectName))
+        .filter((result): result is SubjectResult => {
+          if (!result) return false;
+          const examValue = result.examination ?? result.exam ?? result.cbt;
+          return hasValue(examValue) || (hasScoreNumber(result.total) && numberValue(result.total) > 0);
+        })
+    : [];
+  const preNurseryScoreTotal = preNurseryScoreResults.reduce((sum, result) => sum + subjectTotal(result), 0);
+  const preNurseryScoreAverage = preNurseryScoreResults.length > 0 ? preNurseryScoreTotal / preNurseryScoreResults.length : 0;
+  const preNurseryScoreGrade = preNurseryScoreResults.length > 0 ? determineGrade(preNurseryScoreAverage) : "-";
   const subjectGrade = (result: SubjectResult) => {
     const total = subjectTotal(result);
     return isMidterm ? getMidtermGrade(total) : determineGrade(total);
@@ -889,6 +901,13 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
                   {isPreNursery ? (
                     <>
                       <strong style={{ paddingLeft: '5px', color: 'green', fontWeight: 700 }}>Assessment:</strong> Developmental Checklist
+                      {preNurseryScoreResults.length > 0 && (
+                        <>
+                          {" · "}<strong style={{ paddingLeft: '5px', color: 'green', fontWeight: 700 }}>Subject Total:</strong> {preNurseryScoreTotal},
+                          <strong style={{ paddingLeft: '5px', color: 'green', fontWeight: 700 }}>Average: </strong>{preNurseryScoreAverage.toFixed(2)},
+                          <strong style={{ paddingLeft: '5px', color: 'green', fontWeight: 700 }}>Grade: </strong>{preNurseryScoreGrade}
+                        </>
+                      )}
                     </>
                   ) : (
                     <>
@@ -970,7 +989,43 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
                 ))}
               </tbody>
             </table>
-          ) : (
+          ) : null}
+          {isPreNursery && preNurseryScoreResults.length > 0 && (
+            <>
+              <h4 style={{ margin: '18px 0 8px', fontWeight: 700, letterSpacing: '.02em' }}>SUBJECT SCORES (100 MARKS EACH)</h4>
+              <table className="result-table prenursery-score-table">
+                <thead>
+                  <tr>
+                    <th>Subject</th>
+                    <th>Examination (100)</th>
+                    <th>Total (100)</th>
+                    <th>Grade</th>
+                    <th>Remarks</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {preNurseryScoreResults.map((result) => {
+                    const total = subjectTotal(result);
+                    const grade = determineGrade(total);
+                    const exam = result.examination ?? result.exam ?? result.cbt;
+                    return (
+                      <tr key={result.subjectName}>
+                        <td>{formatSubjectName(result.subjectName)}</td>
+                        <td className={getColorForScore(numberValue(exam))}>{displayValue(exam)}</td>
+                        <td className={getColorForScore(total)}>{total}</td>
+                        <td className={getColorForGrade(grade)}>{grade}</td>
+                        <td>{displayValue(result.remark)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              <p className="prenursery-score-summary" style={{ marginTop: 10, fontWeight: 700 }}>
+                Subject Total: {preNurseryScoreTotal} &nbsp;|&nbsp; Average: {preNurseryScoreAverage.toFixed(2)} &nbsp;|&nbsp; Grade: {preNurseryScoreGrade}
+              </p>
+            </>
+          )}
+          {!isPreNursery && (
           <table className="result-table">
             <thead>
               <tr>
@@ -1138,7 +1193,7 @@ const ResultCardComponent: React.FC<{ studentData?: ExtendedStudentData; passpor
               {/* Score Range and Grade Meaning in Table Format */}
               <div className="col-sm-4 traits-card align">
                 <h5 className="text-center section-title">Score Range and Grade Meaning</h5>
-                {!isPreNursery && renderGradingTable()}
+                {(!isPreNursery || preNurseryScoreResults.length > 0) && renderGradingTable()}
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={typeof approved === 'string' ? approved : approved.src || '/approved.png'} alt="approved" className="img-fluid" style={{ height: '90px', width: '120px' }} />
               </div>
